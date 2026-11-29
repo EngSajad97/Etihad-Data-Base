@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Bulk photo import · Etihad Motor Database{% endblock %}
+{% block content %}
+<a class="back" href="{{ url_for('index') }}">← All motors</a>
+<h1>Bulk photo import</h1>
+
+{% if step == "upload" %}
+<div class="card">
+  <p>Upload many nameplate photos at once. Name each photo after the motor's
+     <strong>tag</strong> (e.g. <code>M10A.jpg</code>) or its <strong>name plate</strong>
+     (e.g. <code>BIG 5 PUMPS.jpeg</code>). A name plate photo is attached to every motor
+     that shares that name plate. Add <code>(2)</code>, <code>(3)</code>… for extra photos of
+     the same motor. You'll check every match before anything is saved.</p>
+
+  <form class="import-form" method="post" enctype="multipart/form-data"
+        onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Uploading…';">
+    <label class="dropzone">
+      <input type="file" name="files" webkitdirectory directory multiple
+             onchange="document.getElementById('picked').textContent = this.files.length + ' files chosen from folder'">
+      <span>📁 <strong>Choose a folder</strong><br><small>all photos inside it</small></span>
+    </label>
+    <label class="dropzone">
+      <input type="file" name="files" multiple accept="image/*,.zip"
+             onchange="document.getElementById('picked').textContent = this.files.length + ' file(s) chosen'">
+      <span>🖼 <strong>Choose photos or a .zip</strong><br><small>RAR isn't supported: choose the folder instead</small></span>
+    </label>
+    <p id="picked" class="muted"></p>
+    <button class="btn btn-primary" type="submit">Upload and match</button>
+  </form>
+</div>
+
+{% else %}
+<p class="muted">
+  {{ rows|length }} photo(s):
+  <strong>{{ counts['exact'] }}</strong> matched exactly,
+  <strong>{{ counts['likely'] }}</strong> probable (please check),
+  <strong>{{ counts[None] }}</strong> not matched.
+  Change any row before importing; rows left on “Skip” are not saved.
+</p>
+
+<form method="post" class="card review">
+  <table class="motors review-table">
+    <thead><tr><th>Photo</th><th>File name</th><th>Attach to</th><th>Match</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr class="match-{{ r.confidence or 'none' }}">
+        <td><a href="{{ url_for('uploaded_file', filename='_pending/' ~ batch ~ '/' ~ r.file) }}" target="_blank">
+          <img class="review-thumb" src="{{ url_for('uploaded_file', filename='_pending/' ~ batch ~ '/' ~ r.file) }}" alt="" loading="lazy"></a></td>
+        <td>{{ r.original }}</td>
+        <td><select class="target" name="target_{{ r.i }}" data-value="{{ r.value }}"></select></td>
+        <td>
+          {% if r.confidence == 'exact' %}<span class="chip chip-ok">✓ exact</span>
+          {% elif r.confidence == 'likely' %}<span class="chip chip-warn">? check</span>
+          {% else %}<span class="chip">no match</span>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="actions" style="margin-top:1rem">
+    <button class="btn btn-primary" type="submit">Import photos</button>
+    <button class="btn" type="submit" formaction="{{ url_for('photos_cancel', batch=batch) }}"
+            formnovalidate onclick="return confirm('Discard this upload?')">Cancel</button>
+  </div>
+</form>
+
+<script>
+  // One option list for every row, built in the browser to keep the page small.
+  const OPTIONS = {{ options|tojson }};
+  const frag = document.createDocumentFragment();
+  const skip = new Option("— Skip this photo —", "");
+  frag.appendChild(skip);
+  const groups = { "p": "Name plates (all motors sharing it)", "m": "Single motor" };
+  let current = null, lastKind = null;
+  for (const o of OPTIONS) {
+    const kind = o.v[0];
+    if (kind !== lastKind) {
+      current = document.createElement("optgroup");
+      current.label = groups[kind];
+      frag.appendChild(current);
+      lastKind = kind;
+    }
+    current.appendChild(new Option(o.l, o.v));
+  }
+  for (const sel of document.querySelectorAll("select.target")) {
+    sel.appendChild(frag.cloneNode(true));
+    sel.value = sel.dataset.value;
+    const row = sel.closest("tr");
+    sel.addEventListener("change", () => row.classList.toggle("match-changed", true));
+  }
+</script>
+{% endif %}
+{% endblock %}

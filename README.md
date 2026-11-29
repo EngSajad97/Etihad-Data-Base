@@ -14,6 +14,13 @@ COOLING TOWER, DRYER, FEEDMILL).
 - **Motor page** with all its specs and a photo gallery. On a phone, tap to take a photo with the camera
 - **Add / edit / delete** motors
 - **Export to Excel**: the current search results, one sheet per area
+- **Bulk photo import** (📷 Bulk photos): choose a whole folder, many photos or a
+  `.zip`. Each photo is matched to a motor by its file name, either the motor
+  **tag** (`M10A.jpg`) or the **name plate** (`BIG 5 PUMPS.jpeg`). A name plate
+  photo is attached to every motor sharing that name plate. You check and adjust
+  each match before importing. Add `(2)`, `(3)`… to the name for extra photos of
+  the same motor. Photos are rotated upright and shrunk to max 2000 px to save
+  disk space.
 
 ## Run it
 

@@ -14,6 +14,7 @@
     <nav>
       <a href="{{ url_for('index') }}">All motors</a>
       {% if can_edit %}
+        <a href="{{ url_for('photos_import') }}">📷 Bulk photos</a>
         <a class="btn btn-primary" href="{{ url_for('motor_new') }}">+ Add motor</a>
         {% if login_enabled %}
           <form method="post" action="{{ url_for('logout') }}"><button class="btn" type="submit">Log out</button></form>
