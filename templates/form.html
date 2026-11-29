@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Add motor' if is_new else 'Edit ' ~ motor.tag }} · Etihad Motor Database{% endblock %}
+{% block content %}
+<a class="back" href="{{ url_for('motor_detail', motor_id=motor_id) if not is_new else url_for('index') }}">← Back</a>
+<h1>{{ 'Add a motor' if is_new else 'Edit ' ~ motor.tag }}</h1>
+
+<form class="card form" method="post" enctype="multipart/form-data">
+  <div class="form-grid">
+  {% for col, label, kind in fields %}
+    <label class="{{ 'full' if kind == 'textarea' else '' }}">
+      <span>{{ label }}{% if col in ('tag', 'area') %} *{% endif %}</span>
+      {% if kind == 'textarea' %}
+        <textarea name="{{ col }}" rows="3">{{ motor[col] or '' }}</textarea>
+      {% else %}
+        <input name="{{ col }}" type="{{ 'number' if kind == 'number' else 'text' }}"
+               {% if kind == 'number' %}step="any"{% endif %}
+               {% if col in ('tag', 'area') %}required{% endif %}
+               {% if col == 'area' %}list="areas"{% elif col == 'manufacturer' %}list="manufacturers"{% endif %}
+               value="{{ motor[col] if motor[col] is not none else '' }}">
+      {% endif %}
+    </label>
+  {% endfor %}
+  {% if is_new %}
+    <label class="full">
+      <span>Photos</span>
+      <input type="file" name="images" accept="image/*" multiple>
+    </label>
+  {% endif %}
+  </div>
+  <datalist id="areas">{% for a in areas %}<option value="{{ a }}">{% endfor %}</datalist>
+  <datalist id="manufacturers">{% for m in manufacturers %}<option value="{{ m }}">{% endfor %}</datalist>
+  <div class="actions">
+    <button class="btn btn-primary" type="submit">{{ 'Add motor' if is_new else 'Save changes' }}</button>
+  </div>
+</form>
+{% endblock %}

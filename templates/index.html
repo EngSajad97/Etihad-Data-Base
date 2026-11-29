@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="stats">
+  <div class="stat"><span class="stat-value">{{ stats.motors }}</span><span class="stat-label">Motors</span></div>
+  <div class="stat"><span class="stat-value">{{ stats.areas }}</span><span class="stat-label">Areas</span></div>
+  <div class="stat"><span class="stat-value">{{ "{:,.0f}".format(stats.kw) }}</span><span class="stat-label">Total kW</span></div>
+  <div class="stat"><span class="stat-value">{{ stats.photos }}</span><span class="stat-label">Photos</span></div>
+</section>
+
+<form class="filters" method="get">
+  <input type="search" name="q" value="{{ args.get('q', '') }}"
+         placeholder="Search tag, type, serial, name plate…" autofocus>
+  <select name="area">
+    <option value="">All areas</option>
+    {% for a in areas %}<option {% if args.get('area') == a %}selected{% endif %}>{{ a }}</option>{% endfor %}
+  </select>
+  <select name="manufacturer">
+    <option value="">All manufacturers</option>
+    {% for m in manufacturers %}<option {% if args.get('manufacturer') == m %}selected{% endif %}>{{ m }}</option>{% endfor %}
+  </select>
+  <input type="number" step="any" name="kw_min" value="{{ args.get('kw_min', '') }}" placeholder="Min kW">
+  <input type="number" step="any" name="kw_max" value="{{ args.get('kw_max', '') }}" placeholder="Max kW">
+  <select name="photos">
+    <option value="">Photos: any</option>
+    <option value="with" {% if args.get('photos') == 'with' %}selected{% endif %}>With photos</option>
+    <option value="without" {% if args.get('photos') == 'without' %}selected{% endif %}>Without photos</option>
+  </select>
+  <select name="sort">
+    <option value="">Sort: area</option>
+    <option value="tag" {% if args.get('sort') == 'tag' %}selected{% endif %}>Sort: tag</option>
+    <option value="kw" {% if args.get('sort') == 'kw' %}selected{% endif %}>Sort: kW (high first)</option>
+  </select>
+  <button class="btn btn-primary" type="submit">Search</button>
+  <a class="btn" href="{{ url_for('index') }}">Clear</a>
+</form>
+
+<div class="results-bar">
+  <span>{{ motors|length }} result{{ '' if motors|length == 1 else 's' }}</span>
+  <a class="btn btn-small" href="{{ url_for('export', **args) }}">⬇ Export to Excel</a>
+</div>
+
+<div class="table-wrap">
+<table class="motors">
+  <thead>
+    <tr>
+      <th></th><th>Tag</th><th>Area</th><th class="num">kW</th><th class="num">Amps</th>
+      <th class="num">RPM</th><th>Cable</th><th>Manufacturer</th><th>Type</th><th>Level</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for m in motors %}
+    <tr onclick="location.href='{{ url_for('motor_detail', motor_id=m.id) }}'">
+      <td class="thumb-cell">
+        {% if m.thumb %}<img class="thumb" src="{{ url_for('uploaded_file', filename=m.thumb) }}" alt="" loading="lazy">
+        {% else %}<span class="thumb thumb-empty">📷</span>{% endif %}
+      </td>
+      <td><a href="{{ url_for('motor_detail', motor_id=m.id) }}"><strong>{{ m.tag }}</strong></a></td>
+      <td><span class="chip">{{ m.area }}</span></td>
+      <td class="num">{{ '%g' % m.kw if m.kw is not none else '—' }}</td>
+      <td class="num">{{ '%g' % m.amps if m.amps is not none else '—' }}</td>
+      <td class="num">{{ m.rpm or '—' }}</td>
+      <td>{{ m.cable_size or '—' }}</td>
+      <td>{{ m.manufacturer or '—' }}</td>
+      <td class="type">{{ m.motor_type or '—' }}</td>
+      <td>{{ m.level or '—' }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="10" class="empty">No motors match your search.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

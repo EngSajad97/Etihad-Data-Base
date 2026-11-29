@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}{{ motor.tag }} · Etihad Motor Database{% endblock %}
+{% block content %}
+<a class="back" href="{{ url_for('index', area=motor.area) }}">← {{ motor.area }}</a>
+
+<div class="detail-head">
+  <div>
+    <h1>{{ motor.tag }}</h1>
+    <span class="chip">{{ motor.area }}</span>
+    {% if motor.kw is not none %}<span class="chip chip-accent">{{ '%g' % motor.kw }} kW</span>{% endif %}
+  </div>
+  <div class="actions">
+    <a class="btn" href="{{ url_for('motor_edit', motor_id=motor.id) }}">✎ Edit</a>
+    <form method="post" action="{{ url_for('motor_delete', motor_id=motor.id) }}"
+          onsubmit="return confirm('Delete motor {{ motor.tag }} and all its photos?')">
+      <button class="btn btn-danger" type="submit">Delete</button>
+    </form>
+  </div>
+</div>
+
+<div class="detail-grid">
+  <section class="card">
+    <h2>Details</h2>
+    <dl class="specs">
+      {% for col, label, kind in fields if col not in ('tag', 'area') %}
+        <dt>{{ label }}</dt>
+        <dd>{% if motor[col] is none or motor[col] == '' %}<span class="muted">—</span>
+            {% elif kind == 'number' %}{{ '%g' % motor[col] }}
+            {% else %}{{ motor[col] }}{% endif %}</dd>
+      {% endfor %}
+    </dl>
+    <p class="muted small">Last updated {{ motor.updated_at }} UTC</p>
+  </section>
+
+  <section class="card">
+    <h2>Photos <span class="muted">({{ images|length }})</span></h2>
+    <form class="upload" method="post" enctype="multipart/form-data"
+          action="{{ url_for('motor_upload', motor_id=motor.id) }}">
+      <label class="dropzone">
+        <input type="file" name="images" accept="image/*" multiple onchange="this.form.submit()">
+        <span>📷 Tap to take or choose photos<br><small>name plate, motor, cabling…</small></span>
+      </label>
+    </form>
+    <div class="gallery">
+      {% for img in images %}
+        <figure>
+          <a href="{{ url_for('uploaded_file', filename=img.filename) }}" target="_blank">
+            <img src="{{ url_for('uploaded_file', filename=img.filename) }}" alt="{{ img.original_name }}" loading="lazy">
+          </a>
+          <figcaption>
+            <span class="small muted">{{ img.uploaded_at[:10] }}</span>
+            <form method="post" action="{{ url_for('image_delete', image_id=img.id) }}"
+                  onsubmit="return confirm('Delete this photo?')">
+              <button class="link-danger" type="submit">Delete</button>
+            </form>
+          </figcaption>
+        </figure>
+      {% else %}
+        <p class="muted">No photos yet.</p>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}
