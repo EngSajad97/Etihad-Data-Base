@@ -1,6 +1,4 @@
 """Etihad equipment database: plants > sections > motors, with photos."""
-import functools
-import hmac
 import io
 import json
 import os
@@ -11,10 +9,12 @@ import uuid
 import zipfile
 
 from flask import (Flask, abort, flash, redirect, render_template, request,
-                   send_file, send_from_directory, session, url_for)
+                   send_file, send_from_directory, url_for)
 from openpyxl import Workbook
 from werkzeug.utils import secure_filename
 
+import accounts
+from accounts import describe_changes, editor_required, log_action
 from db import DB_PATH, close_db, default_section_id, get_db, init_db
 from import_excel import ExcelError, insert_rows, parse_workbook
 from images import (best_match, build_targets, is_image_name, remove_if_unused,
@@ -50,51 +50,7 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = os.environ.get("RENDER") is not None
 app.teardown_appcontext(close_db)
 
-# Editing needs this password. When it is not set (local use), editing is open.
-ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD")
-
-
-def can_edit():
-    return not ADMIN_PASSWORD or session.get("editor") is True
-
-
-def editor_required(view):
-    @functools.wraps(view)
-    def wrapped(*args, **kwargs):
-        if not can_edit():
-            flash("Please log in to make changes", "error")
-            return redirect(url_for("login", next=request.full_path))
-        return view(*args, **kwargs)
-    return wrapped
-
-
-@app.context_processor
-def inject_auth():
-    return {"can_edit": can_edit(), "login_enabled": bool(ADMIN_PASSWORD)}
-
-
-@app.route("/login", methods=["GET", "POST"])
-def login():
-    nxt = request.values.get("next", "")
-    if not nxt.startswith("/") or nxt.startswith("//"):
-        nxt = url_for("index")
-    if request.method == "POST":
-        given = request.form.get("password", "")
-        if ADMIN_PASSWORD and hmac.compare_digest(given.encode(), ADMIN_PASSWORD.encode()):
-            session.clear()
-            session["editor"] = True
-            session.permanent = True
-            flash("Logged in. You can now edit.", "ok")
-            return redirect(nxt)
-        flash("Wrong password", "error")
-    return render_template("login.html", next=nxt)
-
-
-@app.route("/logout", methods=["POST"])
-def logout():
-    session.clear()
-    flash("Logged out", "ok")
-    return redirect(url_for("index"))
+accounts.init_app(app)
 
 
 def setup():
@@ -102,6 +58,7 @@ def setup():
     first_run = not os.path.exists(DB_PATH)
     with app.app_context():
         init_db()
+        accounts.bootstrap_admin()
         if first_run and os.path.exists("data/MOTOR_DATA_1.xlsx"):
             from import_excel import import_workbook
             import_workbook("data/MOTOR_DATA_1.xlsx")
@@ -211,7 +168,7 @@ def form_values(form):
     return values
 
 
-def save_images(motor_id, files):
+def save_images(motor_id, files, log=True):
     saved = 0
     db = get_db()
     for f in files:
@@ -224,6 +181,10 @@ def save_images(motor_id, files):
         db.execute("INSERT INTO images (motor_id, filename, original_name) VALUES (?, ?, ?)",
                    (motor_id, name, secure_filename(f.filename)))
         saved += 1
+    if saved and log:
+        motor = get_motor(motor_id)
+        log_action("photo", f"Added {saved} photo{'s' if saved != 1 else ''} to {motor['tag']}",
+                   motor_id=motor_id, section_id=motor["section_id"])
     db.commit()
     return saved
 
@@ -265,8 +226,9 @@ def section_new(plant_slug):
                      (plant["id"], slug)).fetchone():
         slug = f"{base}-{n}"
         n += 1
-    db.execute("INSERT INTO sections (plant_id, slug, name, description) VALUES (?, ?, ?, ?)",
-               (plant["id"], slug, name, request.form.get("description", "").strip() or None))
+    cur = db.execute("INSERT INTO sections (plant_id, slug, name, description) VALUES (?, ?, ?, ?)",
+                     (plant["id"], slug, name, request.form.get("description", "").strip() or None))
+    log_action("section", f"Added section {name} to {plant['name']}", section_id=cur.lastrowid)
     db.commit()
     flash(f"Section “{name}” added", "ok")
     return redirect(url_for("section_page", plant_slug=plant_slug, section_slug=slug))
@@ -281,6 +243,9 @@ def section_rename(plant_slug, section_slug):
         db = get_db()
         db.execute("UPDATE sections SET name = ?, description = ? WHERE id = ?",
                    (name, request.form.get("description", "").strip() or None, section["id"]))
+        if name != section["name"]:
+            log_action("section", f"Renamed section {section['name']} to {name}",
+                       section_id=section["id"])
         db.commit()
         flash("Section updated", "ok")
     return redirect(url_for("section_page", plant_slug=plant_slug, section_slug=section_slug))
@@ -295,6 +260,7 @@ def section_delete(plant_slug, section_slug):
         flash("Only empty sections can be deleted. Delete or move its motors first.", "error")
         return redirect(url_for("section_page", plant_slug=plant_slug, section_slug=section_slug))
     db.execute("DELETE FROM sections WHERE id = ?", (section["id"],))
+    log_action("section", f"Deleted section {section['name']} from {_plant['name']}")
     db.commit()
     flash(f"Section “{section['name']}” deleted", "ok")
     return redirect(url_for("plant_page", plant_slug=plant_slug))
@@ -323,8 +289,11 @@ def motor_detail(motor_id):
     motor = get_motor(motor_id)
     images = get_db().execute("SELECT * FROM images WHERE motor_id = ? ORDER BY id",
                               (motor_id,)).fetchall()
+    changes = get_db().execute(
+        "SELECT * FROM history WHERE motor_id = ? ORDER BY id DESC LIMIT 10",
+        (motor_id,)).fetchall()
     return render_template("motor.html", motor=motor, images=images, fields=FIELDS,
-                           section=section_by_id(motor["section_id"]))
+                           section=section_by_id(motor["section_id"]), changes=changes)
 
 
 @app.route("/motor/new", methods=["GET", "POST"])
@@ -347,8 +316,10 @@ def motor_new():
                 f"INSERT INTO motors (section_id, {', '.join(COLUMNS)}) "
                 f"VALUES (?, {', '.join('?' * len(COLUMNS))})",
                 [section["id"]] + [values[c] for c in COLUMNS])
+            log_action("motor", f"Added motor {values['tag']}", motor_id=cur.lastrowid,
+                       section_id=section["id"])
             db.commit()
-            save_images(cur.lastrowid, request.files.getlist("images"))
+            save_images(cur.lastrowid, request.files.getlist("images"), log=False)
             flash(f"Motor {values['tag']} added", "ok")
             return redirect(url_for("motor_detail", motor_id=cur.lastrowid))
     return render_template("form.html", motor=motor, fields=FIELDS, section=section,
@@ -373,8 +344,13 @@ def motor_edit(motor_id):
                 f"UPDATE motors SET {', '.join(c + ' = ?' for c in COLUMNS)}, "
                 "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                 [values[c] for c in COLUMNS] + [motor_id])
+            changes = describe_changes(motor, values, [(c, label) for c, label, _k in FIELDS])
+            if changes:
+                log_action("motor", f"Edited motor {values['tag']}: "
+                           + ", ".join(ch[0] for ch in changes),
+                           motor_id=motor_id, section_id=section["id"], details=changes)
             db.commit()
-            flash("Changes saved", "ok")
+            flash("Changes saved" if changes else "No changes", "ok")
             return redirect(url_for("motor_detail", motor_id=motor_id))
     return render_template("form.html", motor=motor, motor_id=motor_id, fields=FIELDS,
                            section=section, areas=distinct("area", section["id"]),
@@ -391,6 +367,9 @@ def motor_delete(motor_id):
     db.execute("DELETE FROM motors WHERE id = ?", (motor_id,))
     for filename in files:
         remove_if_unused(db, filename, UPLOAD_DIR)
+    log_action("motor", f"Deleted motor {motor['tag']} ({motor['area']})",
+               section_id=motor["section_id"],
+               details=[[label, motor[c], None] for c, label, _k in FIELDS if motor[c] not in (None, "")])
     db.commit()
     flash(f"Motor {motor['tag']} deleted", "ok")
     return redirect(section_url(section_by_id(motor["section_id"])))
@@ -415,6 +394,9 @@ def image_delete(image_id):
         abort(404)
     db.execute("DELETE FROM images WHERE id = ?", (image_id,))
     remove_if_unused(db, img["filename"], UPLOAD_DIR)
+    motor = get_motor(img["motor_id"])
+    log_action("photo", f"Deleted a photo of {motor['tag']}", motor_id=motor["id"],
+               section_id=motor["section_id"])
     db.commit()
     flash("Photo deleted", "ok")
     return redirect(url_for("motor_detail", motor_id=img["motor_id"]))
@@ -565,6 +547,9 @@ def photos_review(batch):
                            (mid, e["file"], secure_filename(e["original"])))
             attached_photos += 1
             attached_links += len(ids)
+        if attached_photos:
+            log_action("import", f"Bulk photo import: {attached_photos} photo(s) onto "
+                       f"{attached_links} motor(s)", section_id=section["id"])
         db.commit()
         shutil.rmtree(bdir, ignore_errors=True)
         left = len(entries) - attached_photos
@@ -698,6 +683,9 @@ def excel_review(batch):
             flash("Tick at least one sheet to import", "error")
             return redirect(request.path)
         counts = insert_rows(db, section["id"], rows, mode=mode)
+        log_action("import", f"Excel import of {data['filename']}: {counts['added']} added, "
+                   f"{counts['updated']} updated, {counts['skipped']} skipped",
+                   section_id=section["id"])
         db.commit()
         shutil.rmtree(bdir, ignore_errors=True)
         parts = [f"{counts['added']} added"]

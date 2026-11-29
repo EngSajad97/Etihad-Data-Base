@@ -32,6 +32,14 @@
       {% endfor %}
     </dl>
     <p class="muted small">Last updated {{ motor.updated_at }} UTC</p>
+    {% if can_edit and changes %}
+    <h2 class="sub">Recent changes</h2>
+    <ul class="changes">
+      {% for h in changes %}
+        <li><span class="muted small">{{ h.created_at[:16] }}</span> · <strong>{{ h.username }}</strong>: {{ h.summary }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
   </section>
 
   <section class="card">

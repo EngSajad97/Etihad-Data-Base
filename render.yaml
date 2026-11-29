@@ -20,7 +20,7 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: ADMIN_PASSWORD
-        sync: false          # Render asks you to type this in during setup
+        sync: false          # password of the first "admin" account
     disk:
       name: motor-data
       mountPath: /var/data

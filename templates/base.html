@@ -14,8 +14,17 @@
     <nav>
       <a href="{{ url_for('index') }}">🏭 Plants</a>
       {% if can_edit %}
-        {% if login_enabled %}
-          <form method="post" action="{{ url_for('logout') }}"><button class="btn" type="submit">Log out</button></form>
+        <a href="{{ url_for('history') }}">🕘 History</a>
+        {% if is_admin %}<a href="{{ url_for('users_admin') }}">👥 Users</a>{% endif %}
+        {% if current_user %}
+          <details class="user-menu">
+            <summary class="btn">👤 {{ current_user.full_name or current_user.username }}</summary>
+            <div class="user-menu-panel">
+              <span class="muted small">{{ current_user.username }} · {{ ROLES[current_user.role] }}</span>
+              <a href="{{ url_for('account') }}">Change password</a>
+              <form method="post" action="{{ url_for('logout') }}"><button class="link-btn" type="submit">Log out</button></form>
+            </div>
+          </details>
         {% endif %}
       {% else %}
         <a class="btn" href="{{ url_for('login', next=request.full_path) }}">🔒 Log in to edit</a>

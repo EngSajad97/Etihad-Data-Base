@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}History · Etihad Equipment Database{% endblock %}
+{% block content %}
+<h1>🕘 Change history</h1>
+<form class="filters" method="get">
+  <select name="user" onchange="this.form.submit()" aria-label="User">
+    <option value="">Everyone</option>
+    {% for n in names %}<option {{ 'selected' if args.get('user') == n }}>{{ n }}</option>{% endfor %}
+  </select>
+  {% if args.get('section') %}<input type="hidden" name="section" value="{{ args.get('section') }}">{% endif %}
+  <a class="btn" href="{{ url_for('history') }}">Clear</a>
+</form>
+<div class="table-wrap">
+<table class="motors history-table">
+  <thead><tr><th>When (UTC)</th><th>Who</th><th>What</th><th>Where</th></tr></thead>
+  <tbody>
+  {% for h in rows %}
+    {% set details = parse(h.details) %}
+    <tr>
+      <td class="small nowrap">{{ h.created_at[:16] }}</td>
+      <td>{{ h.username }}</td>
+      <td>
+        {% if h.motor_id and h.motor_tag %}<a href="{{ url_for('motor_detail', motor_id=h.motor_id) }}">{{ h.summary }}</a>{% else %}{{ h.summary }}{% endif %}
+        {% if details %}
+        <details class="change-details"><summary class="small muted">details</summary>
+          <table class="mini">
+            {% for label, before, after in details %}
+              <tr><td class="muted">{{ label }}</td><td>{{ before if before is not none else '—' }}</td><td>→</td><td>{{ after if after is not none else '—' }}</td></tr>
+            {% endfor %}
+          </table>
+        </details>
+        {% endif %}
+      </td>
+      <td class="small">{% if h.section_name %}{{ h.plant_name }} › {{ h.section_name }}{% else %}—{% endif %}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="4" class="empty">No changes recorded yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<div class="actions pager">
+  {% if page > 1 %}<a class="btn" href="{{ url_for('history', page=page - 1, user=args.get('user'), section=args.get('section')) }}">← Newer</a>{% endif %}
+  {% if more %}<a class="btn" href="{{ url_for('history', page=page + 1, user=args.get('user'), section=args.get('section')) }}">Older →</a>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}My account · Etihad Equipment Database{% endblock %}
+{% block content %}
+<form class="card login" method="post">
+  <h1>Change password</h1>
+  <p class="muted">{{ user.full_name or user.username }} · <code>{{ user.username }}</code> · {{ ROLES[user.role] }}</p>
+  <label class="form-grid-label"><span class="muted small">Current password</span>
+    <input type="password" name="current" required autocomplete="current-password"></label>
+  <label class="form-grid-label"><span class="muted small">New password (at least 8 characters)</span>
+    <input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
+  <label class="form-grid-label"><span class="muted small">New password again</span>
+    <input type="password" name="confirm" required minlength="8" autocomplete="new-password"></label>
+  <button class="btn btn-primary" type="submit">Change password</button>
+</form>
+{% endblock %}

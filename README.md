@@ -49,18 +49,36 @@ Extraction Plant → Motor Data. Uploaded photos are saved in `instance/uploads/
 **Back up the `instance/` folder.** It holds all edits and photos, and it is
 not stored in git.
 
-For production, use gunicorn and set a secret key and editor password:
+For production, use gunicorn and set a secret key and the first admin password:
 
 ```bash
 SECRET_KEY=some-long-random-string ADMIN_PASSWORD=your-password \
   .venv/bin/gunicorn --preload -w 2 -b 0.0.0.0:8000 app:app
 ```
 
-## Access
+## Accounts
 
-Everyone with the link can **view, search and export**. Adding, editing,
-deleting and uploading photos require the editor password, set with the
-`ADMIN_PASSWORD` environment variable. If it isn't set (local use), editing is open.
+Everyone with the link can **view, search and export**. Changing anything needs a
+personal account:
+
+| Role | Can do |
+|---|---|
+| **Editor** | add, edit and delete motors, photos and sections; Excel and bulk photo imports |
+| **Admin** | everything an editor can do, plus add accounts, reset passwords, change roles, disable accounts (👥 Users) |
+
+- **First login:** on first start an `admin` account is created with the
+  `ADMIN_PASSWORD` environment variable as its password (on Render, the old shared
+  editor password). Log in as `admin`, create accounts for each person, and change
+  the admin password under 👤 → Change password.
+- There is always at least one active admin, and admins can't remove their own
+  admin access. Accounts are disabled rather than deleted so history stays complete.
+- Changing a password or role signs that account out on its other devices.
+  Disabling an account signs it out immediately.
+- 8 wrong passwords within 15 minutes block that username from that address for 15 minutes.
+- **🕘 History** lists every change with who made it and when. Motor edits keep the old
+  and new value of each field, and each motor page shows its recent changes.
+- Running locally with no accounts and no `ADMIN_PASSWORD`, editing is open until the
+  first account is created.
 
 ## Hosting on Render
 
@@ -70,7 +88,7 @@ deleting and uploading photos require the editor password, set with the
 1. Sign in at https://dashboard.render.com with GitHub and allow Render to access
    this repository.
 2. **New → Blueprint**, pick `Etihad-Data-Base`, then **Apply**.
-3. When asked for `ADMIN_PASSWORD`, type the password editors will use.
+3. When asked for `ADMIN_PASSWORD`, type the password for the first `admin` account.
 4. Wait for the deploy to finish. The site is at
    `https://etihad-motor-database.onrender.com` (or similar).
 
@@ -108,7 +126,8 @@ records, so re-importing drops photos of the replaced Excel motors.
 | File | Purpose |
 |---|---|
 | `app.py` | Flask web app (routes, upload, export) |
-| `db.py` | SQLite schema and connection |
+| `db.py` | SQLite schema, connection and upgrades |
+| `accounts.py` | Login accounts, roles and change history |
 | `import_excel.py` | Excel → database import and cleaning |
 | `templates/`, `static/` | Pages and styling |
 | `data/` | Original Excel source |

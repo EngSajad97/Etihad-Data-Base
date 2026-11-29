@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Users · Etihad Equipment Database{% endblock %}
+{% block content %}
+<h1>👥 User accounts</h1>
+<p class="muted">Anyone can view and search. <strong>Editors</strong> can add, edit and delete motors,
+   photos, sections and imports. <strong>Admins</strong> can also manage accounts.</p>
+{% if open_mode %}
+<div class="flash flash-error">No accounts exist yet, so editing is open to everyone. Create an admin account
+  for yourself first; after that, everyone has to log in to edit.</div>
+{% endif %}
+
+<form class="card add-user" method="post">
+  <h2>Add an account</h2>
+  <div class="form-grid">
+    <label><span>Username *</span><input name="username" required value="{{ form.get('username', '') }}"
+           autocapitalize="none" autocomplete="off" placeholder="e.g. ahmed.ali"></label>
+    <label><span>Full name</span><input name="full_name" value="{{ form.get('full_name', '') }}" placeholder="e.g. Ahmed Ali"></label>
+    <label><span>Role</span>
+      <select name="role">
+        <option value="editor">Editor</option>
+        <option value="admin" {{ 'selected' if open_mode or form.get('role') == 'admin' }}>Admin</option>
+      </select></label>
+    <label><span>Password * (8+ characters)</span><input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
+    <label><span>Password again *</span><input type="password" name="confirm" required minlength="8" autocomplete="new-password"></label>
+  </div>
+  <button class="btn btn-primary" type="submit">+ Add account</button>
+</form>
+
+<div class="table-wrap">
+<table class="motors users-table">
+  <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Last login</th><th class="num">Changes</th><th>Manage</th></tr></thead>
+  <tbody>
+  {% for u in users %}
+    <tr class="{{ 'is-off' if not u.active }}">
+      <td><strong>{{ u.full_name or u.username }}</strong><br><code>{{ u.username }}</code>
+          {% if current_user and current_user.id == u.id %}<span class="chip">you</span>{% endif %}</td>
+      <td>
+        <form method="post" action="{{ url_for('user_update', user_id=u.id) }}" class="row-form">
+          <input type="hidden" name="action" value="role">
+          <select name="role" onchange="this.form.submit()" aria-label="Role">
+            {% for key, label in ROLES.items() %}<option value="{{ key }}" {{ 'selected' if u.role == key }}>{{ label }}</option>{% endfor %}
+          </select>
+        </form>
+      </td>
+      <td>{% if u.active %}<span class="chip chip-ok">Active</span>{% else %}<span class="chip">Disabled</span>{% endif %}</td>
+      <td class="small">{{ u.last_login[:16] if u.last_login else '—' }}</td>
+      <td class="num"><a href="{{ url_for('history', user=u.full_name or u.username) }}">{{ u.changes }}</a></td>
+      <td>
+        <details class="manage">
+          <summary class="btn btn-small">Manage</summary>
+          <div class="manage-panel">
+            <form method="post" action="{{ url_for('user_update', user_id=u.id) }}" class="row-form">
+              <input type="hidden" name="action" value="password">
+              <input type="password" name="password" placeholder="New password" minlength="8" required autocomplete="new-password">
+              <input type="password" name="confirm" placeholder="Again" minlength="8" required autocomplete="new-password">
+              <button class="btn btn-small" type="submit">Reset password</button>
+            </form>
+            <form method="post" action="{{ url_for('user_update', user_id=u.id) }}" class="row-form">
+              <input type="hidden" name="action" value="{{ 'disable' if u.active else 'enable' }}">
+              <button class="btn btn-small {{ 'btn-danger' if u.active }}" type="submit"
+                      {% if u.active %}onclick="return confirm('Disable {{ u.username }}? They will be logged out and cannot log in.')"{% endif %}>
+                {{ 'Disable account' if u.active else 'Enable account' }}</button>
+            </form>
+          </div>
+        </details>
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6" class="empty">No accounts yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="muted small">Accounts are disabled rather than deleted, so the history of who changed what stays complete.</p>
+{% endblock %}

@@ -1,14 +1,20 @@
 {% extends "base.html" %}
-{% block title %}Log in · Etihad Motor Database{% endblock %}
+{% block title %}Log in · Etihad Equipment Database{% endblock %}
 {% block content %}
 <form class="card login" method="post">
-  <h1>Log in to edit</h1>
-  <p class="muted">Viewing and searching are open to everyone. Adding, editing and uploading photos need the editor password.</p>
+  <h1>Log in</h1>
+  <p class="muted">Viewing and searching are open to everyone. Log in with your own account to add, edit or upload.</p>
   <input type="hidden" name="next" value="{{ next }}">
   <label class="form-grid-label">
+    <span class="muted small">Username</span>
+    <input name="username" value="{{ username }}" required autofocus autocomplete="username"
+           autocapitalize="none" autocorrect="off" spellcheck="false">
+  </label>
+  <label class="form-grid-label">
     <span class="muted small">Password</span>
-    <input type="password" name="password" required autofocus autocomplete="current-password">
+    <input type="password" name="password" required autocomplete="current-password">
   </label>
   <button class="btn btn-primary" type="submit">Log in</button>
+  <p class="muted small">Forgot your password? Ask an admin to reset it.</p>
 </form>
 {% endblock %}

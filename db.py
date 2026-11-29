@@ -60,6 +60,32 @@ CREATE TABLE IF NOT EXISTS motors (
 CREATE INDEX IF NOT EXISTS idx_motors_tag  ON motors(tag);
 CREATE INDEX IF NOT EXISTS idx_motors_area ON motors(area);
 
+CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    full_name     TEXT,
+    password_hash TEXT NOT NULL,
+    role          TEXT NOT NULL DEFAULT 'editor',   -- 'editor' or 'admin'
+    active        INTEGER NOT NULL DEFAULT 1,
+    created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_login    TEXT
+);
+
+-- Who changed what. Names are copied in so history survives deleted users/motors.
+CREATE TABLE IF NOT EXISTS history (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    user_id     INTEGER,
+    username    TEXT,
+    action      TEXT NOT NULL,
+    motor_id    INTEGER,
+    section_id  INTEGER,
+    summary     TEXT NOT NULL,
+    details     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_history_motor   ON history(motor_id);
+CREATE INDEX IF NOT EXISTS idx_history_section ON history(section_id);
+
 CREATE TABLE IF NOT EXISTS images (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     motor_id      INTEGER NOT NULL REFERENCES motors(id) ON DELETE CASCADE,
