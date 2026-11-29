@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Etihad Equipment Database{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Choose a plant</h1>
+  <p class="muted">Select a plant or section to see its equipment data.</p>
+</section>
+
+<div class="plant-grid">
+  {% for p in plants %}
+  <a class="plant-card {{ 'is-empty' if not p.sections }}" href="{{ url_for('plant_page', plant_slug=p.slug) }}">
+    <span class="plant-icon" aria-hidden="true">{{ p.icon }}</span>
+    <span class="plant-name">{{ p.name }}</span>
+    <span class="plant-meta">
+      {% if p.sections %}
+        {{ p.sections }} section{{ '' if p.sections == 1 else 's' }} · {{ p.motors }} motor{{ '' if p.motors == 1 else 's' }}
+      {% else %}
+        No data yet
+      {% endif %}
+    </span>
+  </a>
+  {% endfor %}
+</div>
+{% endblock %}

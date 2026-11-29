@@ -1,5 +1,20 @@
 {% extends "base.html" %}
+{% block title %}{{ section.name }} · {{ plant.name }}{% endblock %}
 {% block content %}
+<nav class="crumbs"><a href="{{ url_for('index') }}">Plants</a> › <a href="{{ url_for('plant_page', plant_slug=plant.slug) }}">{{ plant.name }}</a> › <span>{{ section.name }}</span></nav>
+<div class="detail-head">
+  <div>
+    <h1>{{ section.name }}</h1>
+    {% if section.description %}<p class="muted">{{ section.description }}</p>{% endif %}
+  </div>
+  {% if can_edit %}
+  <div class="actions">
+    <a class="btn" href="{{ url_for('photos_import', section=section.id) }}">📷 Bulk photos</a>
+    <a class="btn btn-primary" href="{{ url_for('motor_new', section=section.id) }}">+ Add motor</a>
+  </div>
+  {% endif %}
+</div>
+
 <section class="stats">
   <div class="stat"><span class="stat-value">{{ stats.motors }}</span><span class="stat-label">Motors</span></div>
   <div class="stat"><span class="stat-value">{{ stats.areas }}</span><span class="stat-label">Areas</span></div>
@@ -31,12 +46,12 @@
     <option value="kw" {% if args.get('sort') == 'kw' %}selected{% endif %}>Sort: kW (high first)</option>
   </select>
   <button class="btn btn-primary" type="submit">Search</button>
-  <a class="btn" href="{{ url_for('index') }}">Clear</a>
+  <a class="btn" href="{{ section_url(section) }}">Clear</a>
 </form>
 
 <div class="results-bar">
   <span>{{ motors|length }} result{{ '' if motors|length == 1 else 's' }}</span>
-  <a class="btn btn-small" href="{{ url_for('export', **args) }}">⬇ Export to Excel</a>
+  <a class="btn btn-small" href="{{ url_for('export', plant_slug=plant.slug, section_slug=section.slug, **args) }}">⬇ Export to Excel</a>
 </div>
 
 <div class="table-wrap">
@@ -65,9 +80,28 @@
       <td>{{ m.level or '—' }}</td>
     </tr>
   {% else %}
-    <tr><td colspan="10" class="empty">No motors match your search.</td></tr>
+    <tr><td colspan="10" class="empty">
+      {% if stats.motors == 0 %}This section is empty.{% if can_edit %} <a href="{{ url_for('motor_new', section=section.id) }}">Add the first motor</a>.{% endif %}
+      {% else %}No motors match your search.{% endif %}</td></tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
+
+{% if can_edit %}
+<details class="card section-admin">
+  <summary>Section settings</summary>
+  <form class="inline-form" method="post" action="{{ url_for('section_rename', plant_slug=plant.slug, section_slug=section.slug) }}">
+    <input name="name" value="{{ section.name }}" required aria-label="Section name">
+    <input name="description" value="{{ section.description or '' }}" placeholder="Description (optional)" aria-label="Description">
+    <button class="btn" type="submit">Save</button>
+  </form>
+  {% if stats.motors == 0 %}
+  <form method="post" action="{{ url_for('section_delete', plant_slug=plant.slug, section_slug=section.slug) }}"
+        onsubmit="return confirm('Delete section {{ section.name }}?')">
+    <button class="btn btn-danger" type="submit">Delete section</button>
+  </form>
+  {% else %}<p class="muted small">A section can only be deleted when it has no motors.</p>{% endif %}
+</details>
+{% endif %}
 {% endblock %}

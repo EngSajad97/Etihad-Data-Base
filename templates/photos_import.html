@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Bulk photo import · Etihad Motor Database{% endblock %}
+{% block title %}Bulk photo import · Etihad Equipment Database{% endblock %}
 {% block content %}
-<a class="back" href="{{ url_for('index') }}">← All motors</a>
-<h1>Bulk photo import</h1>
+<nav class="crumbs"><a href="{{ url_for('index') }}">Plants</a> › <a href="{{ url_for('plant_page', plant_slug=section.plant_slug) }}">{{ section.plant_name }}</a> › <a href="{{ section_url(section) }}">{{ section.name }}</a></nav>
+<h1>Bulk photo import <span class="muted">· {{ section.name }}</span></h1>
 
 {% if step == "upload" %}
 <div class="card">

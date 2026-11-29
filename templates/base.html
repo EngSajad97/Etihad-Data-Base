@@ -3,19 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Etihad Motor Database{% endblock %}</title>
+  <title>{% block title %}Etihad Equipment Database{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="{{ url_for('index') }}">
-      <span class="logo">⚙</span> Etihad Motor Database
+      <span class="logo">⚙</span> Etihad Equipment Database
     </a>
     <nav>
-      <a href="{{ url_for('index') }}">All motors</a>
+      <a href="{{ url_for('index') }}">🏭 Plants</a>
       {% if can_edit %}
-        <a href="{{ url_for('photos_import') }}">📷 Bulk photos</a>
-        <a class="btn btn-primary" href="{{ url_for('motor_new') }}">+ Add motor</a>
         {% if login_enabled %}
           <form method="post" action="{{ url_for('logout') }}"><button class="btn" type="submit">Log out</button></form>
         {% endif %}

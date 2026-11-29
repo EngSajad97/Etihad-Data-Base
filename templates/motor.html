@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}{{ motor.tag }} · Etihad Motor Database{% endblock %}
+{% block title %}{{ motor.tag }} · Etihad Equipment Database{% endblock %}
 {% block content %}
-<a class="back" href="{{ url_for('index', area=motor.area) }}">← {{ motor.area }}</a>
+<nav class="crumbs"><a href="{{ url_for('index') }}">Plants</a> › <a href="{{ url_for('plant_page', plant_slug=section.plant_slug) }}">{{ section.plant_name }}</a> › <a href="{{ section_url(section) }}">{{ section.name }}</a> › <a href="{{ section_url(section, area=motor.area) }}">{{ motor.area }}</a></nav>
 
 <div class="detail-head">
   <div>

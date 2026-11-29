@@ -1,9 +1,12 @@
-# Etihad Motor Database
+# Etihad Equipment Database
 
-A web app for the plant's electric motor inventory. Search motors, edit their
-details and store photos (name plates, motors, cabling) for each one.
+A web app for Etihad's equipment data. The home page lists the plants:
+**Sugar Plant, Extraction Plant, Flour Mill Plant, Oil Plant, Transport Section,
+Port Section**. Each plant has sections, and each section holds a motor list with
+photos (name plates, motors, cabling) for each motor. Editors can add, rename and
+delete sections from the plant page; a section can only be deleted when it's empty.
 
-The data was imported from `data/MOTOR_DATA_1.xlsx`: about **500 motors** across
+The **Extraction Plant → Motor Data** section was imported from `data/MOTOR_DATA_1.xlsx`: about **500 motors** across
 8 areas (PREPRATION, EXTRACTION, SILO FORM, MEAL & HULLS, BOILER,
 COOLING TOWER, DRYER, FEEDMILL).
 
@@ -34,7 +37,9 @@ Then open http://localhost:5000. Other devices on the same network can use
 `http://<this-computer's-IP>:5000`.
 
 On first start the database (`instance/motors.db`) is created and filled from
-the Excel file automatically. Uploaded photos are saved in `instance/uploads/`.
+the Excel file automatically. A database from an older version is upgraded on
+start: plants are added and all existing motors (with their photos) move into
+Extraction Plant → Motor Data. Uploaded photos are saved in `instance/uploads/`.
 **Back up the `instance/` folder.** It holds all edits and photos, and it is
 not stored in git.
 

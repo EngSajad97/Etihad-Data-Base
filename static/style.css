@@ -150,3 +150,27 @@ code { background: var(--bg); padding: .05rem .35rem; border-radius: 4px; font-s
 .chip-warn { background: var(--accent-bg); border-color: #d89b2b; }
 .review .actions { padding: 0 1rem 1rem; }
 @media (max-width: 760px) { .import-form { grid-template-columns: 1fr; } }
+
+/* plants & sections */
+.crumbs { font-size: .9rem; color: var(--muted); margin-bottom: .6rem; display: flex; flex-wrap: wrap; gap: .35rem; }
+.crumbs span { color: var(--text); }
+.hero { margin: .5rem 0 1.25rem; }
+.hero h1 { font-size: 2rem; }
+.plant-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; margin-bottom: 1.25rem; }
+.plant-card {
+  display: flex; flex-direction: column; gap: .35rem; padding: 1.4rem 1.3rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  color: var(--text); transition: border-color .15s, transform .15s, box-shadow .15s;
+}
+.plant-card:hover { border-color: var(--primary); transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0,0,0,.08); }
+.plant-icon { font-size: 2.2rem; line-height: 1; }
+.plant-name { font-size: 1.2rem; font-weight: 700; }
+.plant-meta { color: var(--muted); font-size: .9rem; margin-top: auto; }
+.plant-card.is-empty .plant-meta { font-style: italic; }
+.empty-state { text-align: center; padding: 2rem; margin-bottom: 1rem; }
+.inline-form { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.inline-form input { flex: 1 1 220px; }
+.section-admin { margin-top: 1.25rem; }
+.section-admin summary { cursor: pointer; font-weight: 600; }
+.section-admin[open] summary { margin-bottom: .8rem; }
+.section-admin form + form, .section-admin form + p { margin-top: .8rem; }

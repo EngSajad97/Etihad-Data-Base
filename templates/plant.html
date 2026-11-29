@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}{{ plant.name }} · Etihad Equipment Database{% endblock %}
+{% block content %}
+<nav class="crumbs"><a href="{{ url_for('index') }}">Plants</a> › <span>{{ plant.name }}</span></nav>
+<h1><span aria-hidden="true">{{ plant.icon }}</span> {{ plant.name }}</h1>
+
+{% if sections %}
+<div class="plant-grid">
+  {% for s in sections %}
+  <a class="plant-card section-card" href="{{ url_for('section_page', plant_slug=plant.slug, section_slug=s.slug) }}">
+    <span class="plant-icon" aria-hidden="true">⚙</span>
+    <span class="plant-name">{{ s.name }}</span>
+    {% if s.description %}<span class="muted small">{{ s.description }}</span>{% endif %}
+    <span class="plant-meta">{{ s.motors }} motor{{ '' if s.motors == 1 else 's' }} · {{ s.photos }} photo{{ '' if s.photos == 1 else 's' }}</span>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty-state">
+  <p><strong>No sections in {{ plant.name }} yet.</strong></p>
+  {% if can_edit %}<p class="muted">Add the first one below, e.g. “Motor Data”.</p>
+  {% else %}<p class="muted">Editors can add sections after logging in.</p>{% endif %}
+</div>
+{% endif %}
+
+{% if can_edit %}
+<form class="card inline-form add-section" method="post" action="{{ url_for('section_new', plant_slug=plant.slug) }}">
+  <strong>Add a section</strong>
+  <input name="name" placeholder="Section name, e.g. Motor Data" required aria-label="Section name">
+  <input name="description" placeholder="Description (optional)" aria-label="Description">
+  <button class="btn btn-primary" type="submit">+ Add section</button>
+</form>
+{% endif %}
+{% endblock %}

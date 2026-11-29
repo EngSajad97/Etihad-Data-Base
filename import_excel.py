@@ -13,7 +13,7 @@ import sys
 
 import openpyxl
 
-from db import get_db, init_db
+from db import default_section_id, get_db, init_db
 
 DEFAULT_XLSX = "data/MOTOR_DATA_1.xlsx"
 
@@ -81,8 +81,9 @@ def import_workbook(path, replace=False):
     init_db()
     wb = openpyxl.load_workbook(path, data_only=True)
     db = get_db()
+    section_id = default_section_id()
     if replace:
-        db.execute("DELETE FROM motors WHERE source = 'excel'")
+        db.execute("DELETE FROM motors WHERE source = 'excel' AND section_id = ?", (section_id,))
 
     summary = {}
     for ws in wb.worksheets:
@@ -123,12 +124,12 @@ def import_workbook(path, replace=False):
 
             level = cell("level")
             db.execute(
-                """INSERT INTO motors (tag, area, kw, amps, cable_size, rpm,
+                """INSERT INTO motors (section_id, tag, area, kw, amps, cable_size, rpm,
                        manufacturer, motor_type, serial_number, nameplate,
                        level, qty, notes, source)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'excel')""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'excel')""",
                 (
-                    tag, area, kw, amps,
+                    section_id, tag, area, kw, amps,
                     clean_text(cell("cable_size")),
                     parse_int(cell("rpm")),
                     manufacturer,

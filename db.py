@@ -5,9 +5,41 @@ from flask import g, has_app_context
 
 DB_PATH = os.environ.get("MOTOR_DB", os.path.join("instance", "motors.db"))
 
+PLANTS = [
+    # (slug, name, icon)
+    ("sugar", "Sugar Plant", "🍬"),
+    ("extraction", "Extraction Plant", "🌻"),
+    ("flour-mill", "Flour Mill Plant", "🌾"),
+    ("oil", "Oil Plant", "🛢️"),
+    ("transport", "Transport Section", "🚚"),
+    ("port", "Port Section", "⚓"),
+]
+# Where the original motor data (MOTOR_DATA_1.xlsx) lives.
+DEFAULT_PLANT = "extraction"
+DEFAULT_SECTION = ("motor-data", "Motor Data")
+
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS plants (
+    id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug  TEXT NOT NULL UNIQUE,
+    name  TEXT NOT NULL,
+    icon  TEXT,
+    sort  INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS sections (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    plant_id    INTEGER NOT NULL REFERENCES plants(id) ON DELETE CASCADE,
+    slug        TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    description TEXT,
+    created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (plant_id, slug)
+);
+
 CREATE TABLE IF NOT EXISTS motors (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    section_id    INTEGER REFERENCES sections(id),
     tag           TEXT NOT NULL,
     area          TEXT NOT NULL,
     kw            REAL,
@@ -69,4 +101,27 @@ def close_db(_exc=None):
 
 
 def init_db():
-    get_db().executescript(SCHEMA)
+    """Create tables, and upgrade databases made before plants/sections existed."""
+    db = get_db()
+    db.executescript(SCHEMA)
+    cols = {r["name"] for r in db.execute("PRAGMA table_info(motors)")}
+    if "section_id" not in cols:
+        db.execute("ALTER TABLE motors ADD COLUMN section_id INTEGER REFERENCES sections(id)")
+    db.execute("CREATE INDEX IF NOT EXISTS idx_motors_section ON motors(section_id)")
+    for sort, (slug, name, icon) in enumerate(PLANTS):
+        db.execute("INSERT OR IGNORE INTO plants (slug, name, icon, sort) VALUES (?, ?, ?, ?)",
+                   (slug, name, icon, sort))
+    section_id = default_section_id()
+    # Motors from before the upgrade belong to Extraction Plant > Motor Data.
+    db.execute("UPDATE motors SET section_id = ? WHERE section_id IS NULL", (section_id,))
+    db.commit()
+
+
+def default_section_id():
+    db = get_db()
+    plant_id = db.execute("SELECT id FROM plants WHERE slug = ?", (DEFAULT_PLANT,)).fetchone()[0]
+    slug, name = DEFAULT_SECTION
+    db.execute("INSERT OR IGNORE INTO sections (plant_id, slug, name) VALUES (?, ?, ?)",
+               (plant_id, slug, name))
+    return db.execute("SELECT id FROM sections WHERE plant_id = ? AND slug = ?",
+                      (plant_id, slug)).fetchone()[0]

@@ -1,4 +1,4 @@
-"""Etihad motor database: a small web app to search, edit and photograph motors."""
+"""Etihad equipment database: plants > sections > motors, with photos."""
 import functools
 import hmac
 import io
@@ -15,7 +15,7 @@ from flask import (Flask, abort, flash, redirect, render_template, request,
 from openpyxl import Workbook
 from werkzeug.utils import secure_filename
 
-from db import DB_PATH, close_db, get_db, init_db
+from db import DB_PATH, close_db, default_section_id, get_db, init_db
 from images import (best_match, build_targets, is_image_name, remove_if_unused,
                     store_image)
 
@@ -106,10 +106,51 @@ def setup():
             import_workbook("data/MOTOR_DATA_1.xlsx")
 
 
-def distinct(column):
+def slugify(text):
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "section"
+
+
+def distinct(column, section_id):
     rows = get_db().execute(
-        f"SELECT DISTINCT {column} FROM motors WHERE {column} IS NOT NULL ORDER BY {column}")
+        f"SELECT DISTINCT {column} FROM motors WHERE section_id = ? AND {column} IS NOT NULL "
+        f"ORDER BY {column}", (section_id,))
     return [r[0] for r in rows]
+
+
+def get_plant(plant_slug):
+    plant = get_db().execute("SELECT * FROM plants WHERE slug = ?", (plant_slug,)).fetchone()
+    if plant is None:
+        abort(404)
+    return plant
+
+
+def get_section(plant_slug, section_slug):
+    plant = get_plant(plant_slug)
+    section = get_db().execute("SELECT * FROM sections WHERE plant_id = ? AND slug = ?",
+                               (plant["id"], section_slug)).fetchone()
+    if section is None:
+        abort(404)
+    return plant, section
+
+
+def section_by_id(section_id):
+    row = get_db().execute(
+        "SELECT s.*, p.slug AS plant_slug, p.name AS plant_name FROM sections s "
+        "JOIN plants p ON p.id = s.plant_id WHERE s.id = ?", (section_id,)).fetchone()
+    if row is None:
+        abort(404)
+    return row
+
+
+def section_url(section, **args):
+    plant_slug = section["plant_slug"] if "plant_slug" in section.keys() else None
+    if plant_slug is None:
+        plant_slug = get_db().execute("SELECT slug FROM plants WHERE id = ?",
+                                      (section["plant_id"],)).fetchone()[0]
+    return url_for("section_page", plant_slug=plant_slug, section_slug=section["slug"], **args)
+
+
+app.jinja_env.globals["section_url"] = section_url
 
 
 def get_motor(motor_id):
@@ -119,11 +160,11 @@ def get_motor(motor_id):
     return motor
 
 
-def search_motors(args):
+def search_motors(section_id, args):
     sql = ["SELECT m.*, (SELECT filename FROM images i WHERE i.motor_id = m.id "
            "ORDER BY i.id LIMIT 1) AS thumb, (SELECT COUNT(*) FROM images i "
-           "WHERE i.motor_id = m.id) AS image_count FROM motors m WHERE 1=1"]
-    params = []
+           "WHERE i.motor_id = m.id) AS image_count FROM motors m WHERE m.section_id = ?"]
+    params = [section_id]
     q = args.get("q", "").strip()
     if q:
         like = f"%{q}%"
@@ -188,17 +229,92 @@ def save_images(motor_id, files):
 
 @app.route("/")
 def index():
-    motors = search_motors(request.args)
+    if request.args:  # old links like /?area=BOILER pointed at the motor list
+        return redirect(section_url(section_by_id(default_section_id()), **request.args))
+    plants = get_db().execute(
+        "SELECT p.*, (SELECT COUNT(*) FROM sections s WHERE s.plant_id = p.id) AS sections, "
+        "(SELECT COUNT(*) FROM motors m JOIN sections s ON s.id = m.section_id "
+        " WHERE s.plant_id = p.id) AS motors FROM plants p ORDER BY p.sort").fetchall()
+    return render_template("home.html", plants=plants)
+
+
+@app.route("/plant/<plant_slug>")
+def plant_page(plant_slug):
+    plant = get_plant(plant_slug)
+    sections = get_db().execute(
+        "SELECT s.*, (SELECT COUNT(*) FROM motors m WHERE m.section_id = s.id) AS motors, "
+        "(SELECT COUNT(*) FROM images i JOIN motors m ON m.id = i.motor_id "
+        " WHERE m.section_id = s.id) AS photos FROM sections s WHERE s.plant_id = ? "
+        "ORDER BY s.name", (plant["id"],)).fetchall()
+    return render_template("plant.html", plant=plant, sections=sections)
+
+
+@app.route("/plant/<plant_slug>/sections", methods=["POST"])
+@editor_required
+def section_new(plant_slug):
+    plant = get_plant(plant_slug)
+    name = request.form.get("name", "").strip()
+    if not name:
+        flash("Please enter a section name", "error")
+        return redirect(url_for("plant_page", plant_slug=plant_slug))
+    db = get_db()
+    base = slug = slugify(name)
+    n = 2
+    while db.execute("SELECT 1 FROM sections WHERE plant_id = ? AND slug = ?",
+                     (plant["id"], slug)).fetchone():
+        slug = f"{base}-{n}"
+        n += 1
+    db.execute("INSERT INTO sections (plant_id, slug, name, description) VALUES (?, ?, ?, ?)",
+               (plant["id"], slug, name, request.form.get("description", "").strip() or None))
+    db.commit()
+    flash(f"Section “{name}” added", "ok")
+    return redirect(url_for("section_page", plant_slug=plant_slug, section_slug=slug))
+
+
+@app.route("/plant/<plant_slug>/<section_slug>/rename", methods=["POST"])
+@editor_required
+def section_rename(plant_slug, section_slug):
+    _plant, section = get_section(plant_slug, section_slug)
+    name = request.form.get("name", "").strip()
+    if name:
+        db = get_db()
+        db.execute("UPDATE sections SET name = ?, description = ? WHERE id = ?",
+                   (name, request.form.get("description", "").strip() or None, section["id"]))
+        db.commit()
+        flash("Section updated", "ok")
+    return redirect(url_for("section_page", plant_slug=plant_slug, section_slug=section_slug))
+
+
+@app.route("/plant/<plant_slug>/<section_slug>/delete", methods=["POST"])
+@editor_required
+def section_delete(plant_slug, section_slug):
+    _plant, section = get_section(plant_slug, section_slug)
+    db = get_db()
+    if db.execute("SELECT 1 FROM motors WHERE section_id = ? LIMIT 1", (section["id"],)).fetchone():
+        flash("Only empty sections can be deleted. Delete or move its motors first.", "error")
+        return redirect(url_for("section_page", plant_slug=plant_slug, section_slug=section_slug))
+    db.execute("DELETE FROM sections WHERE id = ?", (section["id"],))
+    db.commit()
+    flash(f"Section “{section['name']}” deleted", "ok")
+    return redirect(url_for("plant_page", plant_slug=plant_slug))
+
+
+@app.route("/plant/<plant_slug>/<section_slug>")
+def section_page(plant_slug, section_slug):
+    plant, section = get_section(plant_slug, section_slug)
+    sid = section["id"]
+    motors = search_motors(sid, request.args)
     db = get_db()
     stats = {
-        "motors": db.execute("SELECT COUNT(*) FROM motors").fetchone()[0],
-        "areas": db.execute("SELECT COUNT(DISTINCT area) FROM motors").fetchone()[0],
-        "photos": db.execute("SELECT COUNT(*) FROM images").fetchone()[0],
-        "kw": db.execute("SELECT COALESCE(SUM(kw), 0) FROM motors").fetchone()[0],
+        "motors": db.execute("SELECT COUNT(*) FROM motors WHERE section_id = ?", (sid,)).fetchone()[0],
+        "areas": db.execute("SELECT COUNT(DISTINCT area) FROM motors WHERE section_id = ?", (sid,)).fetchone()[0],
+        "photos": db.execute("SELECT COUNT(*) FROM images i JOIN motors m ON m.id = i.motor_id "
+                             "WHERE m.section_id = ?", (sid,)).fetchone()[0],
+        "kw": db.execute("SELECT COALESCE(SUM(kw), 0) FROM motors WHERE section_id = ?", (sid,)).fetchone()[0],
     }
-    return render_template("index.html", motors=motors, stats=stats,
-                           areas=distinct("area"), manufacturers=distinct("manufacturer"),
-                           args=request.args)
+    return render_template("section.html", plant=plant, section=section, motors=motors,
+                           stats=stats, areas=distinct("area", sid),
+                           manufacturers=distinct("manufacturer", sid), args=request.args)
 
 
 @app.route("/motor/<int:motor_id>")
@@ -206,12 +322,17 @@ def motor_detail(motor_id):
     motor = get_motor(motor_id)
     images = get_db().execute("SELECT * FROM images WHERE motor_id = ? ORDER BY id",
                               (motor_id,)).fetchall()
-    return render_template("motor.html", motor=motor, images=images, fields=FIELDS)
+    return render_template("motor.html", motor=motor, images=images, fields=FIELDS,
+                           section=section_by_id(motor["section_id"]))
 
 
 @app.route("/motor/new", methods=["GET", "POST"])
 @editor_required
 def motor_new():
+    try:
+        section = section_by_id(int(request.values.get("section", "")))
+    except ValueError:
+        abort(400)
     motor = {"area": request.args.get("area")}
     if request.method == "POST":
         try:
@@ -222,20 +343,23 @@ def motor_new():
         else:
             db = get_db()
             cur = db.execute(
-                f"INSERT INTO motors ({', '.join(COLUMNS)}) VALUES ({', '.join('?' * len(COLUMNS))})",
-                [values[c] for c in COLUMNS])
+                f"INSERT INTO motors (section_id, {', '.join(COLUMNS)}) "
+                f"VALUES (?, {', '.join('?' * len(COLUMNS))})",
+                [section["id"]] + [values[c] for c in COLUMNS])
             db.commit()
             save_images(cur.lastrowid, request.files.getlist("images"))
             flash(f"Motor {values['tag']} added", "ok")
             return redirect(url_for("motor_detail", motor_id=cur.lastrowid))
-    return render_template("form.html", motor=motor, fields=FIELDS, areas=distinct("area"),
-                           manufacturers=distinct("manufacturer"), is_new=True)
+    return render_template("form.html", motor=motor, fields=FIELDS, section=section,
+                           areas=distinct("area", section["id"]),
+                           manufacturers=distinct("manufacturer", section["id"]), is_new=True)
 
 
 @app.route("/motor/<int:motor_id>/edit", methods=["GET", "POST"])
 @editor_required
 def motor_edit(motor_id):
     motor = get_motor(motor_id)
+    section = section_by_id(motor["section_id"])
     if request.method == "POST":
         try:
             values = form_values(request.form)
@@ -252,8 +376,8 @@ def motor_edit(motor_id):
             flash("Changes saved", "ok")
             return redirect(url_for("motor_detail", motor_id=motor_id))
     return render_template("form.html", motor=motor, motor_id=motor_id, fields=FIELDS,
-                           areas=distinct("area"), manufacturers=distinct("manufacturer"),
-                           is_new=False)
+                           section=section, areas=distinct("area", section["id"]),
+                           manufacturers=distinct("manufacturer", section["id"]), is_new=False)
 
 
 @app.route("/motor/<int:motor_id>/delete", methods=["POST"])
@@ -268,7 +392,7 @@ def motor_delete(motor_id):
         remove_if_unused(db, filename, UPLOAD_DIR)
     db.commit()
     flash(f"Motor {motor['tag']} deleted", "ok")
-    return redirect(url_for("index"))
+    return redirect(section_url(section_by_id(motor["section_id"])))
 
 
 @app.route("/motor/<int:motor_id>/images", methods=["POST"])
@@ -300,9 +424,10 @@ def uploaded_file(filename):
     return send_from_directory(os.path.abspath(UPLOAD_DIR), filename)
 
 
-@app.route("/export.xlsx")
-def export():
-    motors = search_motors(request.args)
+@app.route("/plant/<plant_slug>/<section_slug>/export.xlsx")
+def export(plant_slug, section_slug):
+    plant, section = get_section(plant_slug, section_slug)
+    motors = search_motors(section["id"], request.args)
     wb = Workbook()
     wb.remove(wb.active)
     sheets = {}
@@ -318,7 +443,7 @@ def export():
     buf = io.BytesIO()
     wb.save(buf)
     buf.seek(0)
-    return send_file(buf, as_attachment=True, download_name="motors_export.xlsx",
+    return send_file(buf, as_attachment=True, download_name=f"{plant['slug']}_{section['slug']}.xlsx",
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
@@ -330,7 +455,7 @@ def _batch_dir(batch):
     path = os.path.join(PENDING_DIR, batch)
     if not os.path.isdir(path):
         flash("That import has expired or was already finished", "error")
-        abort(redirect(url_for("photos_import")))
+        abort(redirect(url_for("index")))
     return path
 
 
@@ -343,16 +468,29 @@ def _clean_old_batches(max_age=24 * 3600):
             shutil.rmtree(path, ignore_errors=True)
 
 
-def _all_motors():
+def _section_motors(section_id):
     return get_db().execute(
-        "SELECT id, tag, area, nameplate FROM motors ORDER BY area, tag").fetchall()
+        "SELECT id, tag, area, nameplate FROM motors WHERE section_id = ? ORDER BY area, tag",
+        (section_id,)).fetchall()
+
+
+def _read_manifest(bdir):
+    with open(os.path.join(bdir, "manifest.json")) as fh:
+        data = json.load(fh)
+    if isinstance(data, list):  # batches started before sections existed
+        data = {"section_id": default_section_id(), "entries": data}
+    return data
 
 
 @app.route("/photos/import", methods=["GET", "POST"])
 @editor_required
 def photos_import():
+    try:
+        section = section_by_id(int(request.values.get("section", "")))
+    except ValueError:
+        section = section_by_id(default_section_id())
     if request.method == "GET":
-        return render_template("photos_import.html", step="upload")
+        return render_template("photos_import.html", step="upload", section=section)
 
     _clean_old_batches()
     batch = uuid.uuid4().hex
@@ -388,9 +526,9 @@ def photos_import():
     if not entries:
         shutil.rmtree(bdir, ignore_errors=True)
         flash("No photos found. Choose image files, a folder, or a .zip file.", "error")
-        return redirect(url_for("photos_import"))
+        return redirect(url_for("photos_import", section=section["id"]))
     with open(os.path.join(bdir, "manifest.json"), "w") as fh:
-        json.dump(entries, fh)
+        json.dump({"section_id": section["id"], "entries": entries}, fh)
     return redirect(url_for("photos_review", batch=batch))
 
 
@@ -398,14 +536,16 @@ def photos_import():
 @editor_required
 def photos_review(batch):
     bdir = _batch_dir(batch)
-    with open(os.path.join(bdir, "manifest.json")) as fh:
-        entries = json.load(fh)
-    motors = _all_motors()
+    manifest = _read_manifest(bdir)
+    entries = manifest["entries"]
+    section = section_by_id(manifest["section_id"])
+    motors = _section_motors(section["id"])
 
     if request.method == "POST":
         db = get_db()
         plates = {}
-        for m in db.execute("SELECT id, nameplate FROM motors WHERE nameplate IS NOT NULL"):
+        for m in db.execute("SELECT id, nameplate FROM motors WHERE nameplate IS NOT NULL "
+                            "AND section_id = ?", (section["id"],)):
             plates.setdefault(m["nameplate"], []).append(m["id"])
         valid_ids = {m["id"] for m in motors}
         attached_photos = attached_links = 0
@@ -429,7 +569,7 @@ def photos_review(batch):
         left = len(entries) - attached_photos
         flash(f"Imported {attached_photos} photo(s) onto {attached_links} motor(s)"
               + (f"; {left} skipped" if left else ""), "ok")
-        return redirect(url_for("index", photos="with"))
+        return redirect(section_url(section, photos="with"))
 
     targets = build_targets(motors)
     rows = []
@@ -442,7 +582,7 @@ def photos_review(batch):
     options = [{"v": t["value"], "l": t["label"]} for t in
                sorted(targets, key=lambda t: (t["value"].startswith("m:"), t["label"]))]
     return render_template("photos_import.html", step="review", batch=batch, rows=rows,
-                           options=options,
+                           options=options, section=section,
                            counts={k: sum(1 for r in rows if r["confidence"] == k)
                                    for k in ("exact", "likely", None)})
 
@@ -450,9 +590,11 @@ def photos_review(batch):
 @app.route("/photos/import/<batch>/cancel", methods=["POST"])
 @editor_required
 def photos_cancel(batch):
-    shutil.rmtree(_batch_dir(batch), ignore_errors=True)
+    bdir = _batch_dir(batch)
+    section = section_by_id(_read_manifest(bdir)["section_id"])
+    shutil.rmtree(bdir, ignore_errors=True)
     flash("Import cancelled", "ok")
-    return redirect(url_for("index"))
+    return redirect(section_url(section))
 
 
 setup()

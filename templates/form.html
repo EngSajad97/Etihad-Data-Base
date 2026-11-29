@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}{{ 'Add motor' if is_new else 'Edit ' ~ motor.tag }} · Etihad Motor Database{% endblock %}
+{% block title %}{{ 'Add motor' if is_new else 'Edit ' ~ motor.tag }} · Etihad Equipment Database{% endblock %}
 {% block content %}
-<a class="back" href="{{ url_for('motor_detail', motor_id=motor_id) if not is_new else url_for('index') }}">← Back</a>
+<nav class="crumbs"><a href="{{ url_for('index') }}">Plants</a> › <a href="{{ url_for('plant_page', plant_slug=section.plant_slug) }}">{{ section.plant_name }}</a> › <a href="{{ section_url(section) }}">{{ section.name }}</a>{% if not is_new %} › <a href="{{ url_for('motor_detail', motor_id=motor_id) }}">{{ motor.tag }}</a>{% endif %}</nav>
 <h1>{{ 'Add a motor' if is_new else 'Edit ' ~ motor.tag }}</h1>
 
 <form class="card form" method="post" enctype="multipart/form-data">
