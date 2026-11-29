@@ -19,6 +19,7 @@ from werkzeug.utils import secure_filename
 
 import accounts
 import fields as F
+import seeds
 from accounts import editor_required, is_admin, log_action
 from db import DB_PATH, close_db, find_default_section_id, get_db, init_db
 from images import (best_match, build_targets, is_image_name, remove_if_unused,
@@ -51,6 +52,7 @@ def setup():
         if first_run and os.path.exists("data/MOTOR_DATA_1.xlsx"):
             from import_excel import import_workbook
             import_workbook("data/MOTOR_DATA_1.xlsx")
+        seeds.run_seeds(get_db())
 
 
 # ---- helpers --------------------------------------------------------------
@@ -877,6 +879,7 @@ def excel_import(plant_slug, section_slug):
     except ExcelError as e:
         flash(str(e), "error")
         return redirect(request.path)
+    _match_sheet_areas(sheets, section["id"])
     if not any(sh["rows"] for sh in sheets):
         flash(f"Nothing found. Each sheet needs a header row with a “{fields[0]['label']}” "
               "column.", "error")
@@ -890,6 +893,25 @@ def excel_import(plant_slug, section_slug):
         json.dump({"section_id": section["id"], "filename": secure_filename(f.filename),
                    "sheets": sheets}, fh, default=str)
     return redirect(url_for("excel_review", batch=batch))
+
+
+def _match_sheet_areas(sheets, section_id):
+    """A sheet name that is nearly an existing area ("NewPowerPalnt" vs
+    "New Power Plant") imports into that area, so re-importing an updated file
+    matches the items already there instead of duplicating them."""
+    import difflib
+    areas = distinct("area", section_id)
+    norm = lambda t: re.sub(r"[^A-Z0-9]", "", (t or "").upper())
+    for sh in sheets:
+        if not sh["rows"] or not areas:
+            continue
+        name = norm(sh["name"])
+        best = max(areas, key=lambda a: difflib.SequenceMatcher(None, name, norm(a)).ratio())
+        if best != sh["name"] and difflib.SequenceMatcher(None, name, norm(best)).ratio() >= 0.85:
+            for r in sh["rows"]:
+                if r.get("area") == sh["name"]:
+                    r["area"] = best
+            sh["area_as"] = best
 
 
 def _read_excel_batch(batch):
@@ -947,6 +969,7 @@ def excel_review(batch):
             "i": i, "name": sh["name"], "count": len(sh["rows"]), "existing": already,
             "new": len(sh["rows"]) - already, "duplicate_of": sh["duplicate_of"],
             "problem": sh["problem"], "found": found, "sample": sample,
+            "area_as": sh.get("area_as"),
             "checked": bool(sh["rows"]) and not sh["duplicate_of"],
         })
     return render_template("excel_import.html", step="review", section=section, batch=batch,

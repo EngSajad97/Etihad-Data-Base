@@ -37,6 +37,7 @@ HEADER_MAP = {
     "MOTORTYPE": "motor_type", "TYPE": "motor_type", "MODEL": "motor_type",
     "MOTORSERIALNUMBER": "serial_number", "SERIALNUMBER": "serial_number",
     "SERIALNO": "serial_number", "SERIAL": "serial_number", "SN": "serial_number",
+    "SNO": "serial_number", "SNUMBER": "serial_number",
     "MOTORNAMEPLATE": "nameplate", "NAMEPLATE": "nameplate",
     "LEVEL": "level", "LOCATION": "level", "LEVELLOCATION": "level",
     "QTYEACHLINE": "qty", "QTY": "qty", "QUANTITY": "qty",
@@ -107,17 +108,60 @@ def build_header_map(fields):
     return header_map
 
 
+def _two_row_labels(top, sub):
+    """Combine a header row with a sub-header row below it, e.g. a merged
+    "I CT Rating" over "Primary" | "Secondary" -> "I CT Rating Primary", ...
+    A sub-header that repeats the end of its header ("VT Type" over "Type") is dropped."""
+    width = max(len(top), len(sub))
+    top = list(top) + [None] * (width - len(top))
+    sub = list(sub) + [None] * (width - len(sub))
+    labels, carry = [], None
+    for t, b in zip(top, sub):
+        t, b = clean_text(t), clean_text(b)
+        if t:
+            carry = t
+        elif b and carry:  # inside a merged header cell
+            t = carry
+        if not b or not t:
+            labels.append(t or b)
+        elif (header_key(t) or "").endswith(header_key(b) or ""):
+            labels.append(t)
+        else:
+            labels.append(f"{t} {b}")
+    return labels
+
+
+def _match(labels, header_map):
+    columns = {}
+    for c_idx, value in enumerate(labels):
+        key = header_map.get(header_key(value) or "")
+        if key and key not in columns:
+            columns[key] = c_idx
+    return columns
+
+
 def _find_header(ws, header_map):
-    """Find the header row in the first 10 rows: the one matching most known headers."""
+    """Find the header in the first 10 rows: the row (or pair of rows, for a
+    header with Primary/Secondary sub-headers) matching most known headers.
+    Returns (first data row, (columns, width)) or (None, None)."""
+    rows = list(ws.iter_rows(min_row=1, max_row=11, values_only=True))
     best = (0, None, None)
-    for r_idx, row in enumerate(ws.iter_rows(min_row=1, max_row=10, values_only=True), start=1):
-        columns = {}
-        for c_idx, value in enumerate(row):
-            key = header_map.get(header_key(value) or "")
-            if key and key not in columns:
-                columns[key] = c_idx
-        if "tag" in columns and len(columns) > best[0]:
-            best = (len(columns), r_idx, (columns, len(row)))
+    for r_idx, row in enumerate(rows[:10]):
+        candidates = [(list(row), r_idx + 2)]
+        nxt = rows[r_idx + 1] if r_idx + 1 < len(rows) else None
+        if nxt is not None:
+            values = [v for v in nxt if v not in (None, "")]
+            if values and all(isinstance(v, str) for v in values):
+                candidates.append((_two_row_labels(row, nxt), r_idx + 3))
+        for labels, data_row in candidates:
+            columns = _match(labels, header_map)
+            if "tag" not in columns:
+                continue
+            # The tag cell under a real two-row header is empty.
+            if data_row == r_idx + 3 and clean_text(nxt[columns["tag"]] if columns["tag"] < len(nxt) else None):
+                continue
+            if len(columns) > best[0]:
+                best = (len(columns), data_row, (columns, len(labels)))
     return best[1], best[2]
 
 
@@ -138,17 +182,17 @@ def parse_sheet(ws, fields):
     header_map = build_header_map(fields)
     kinds = {f["key"]: f["kind"] for f in fields}
     tag_label = next((f["label"] for f in fields if f["key"] == "tag"), "Tag")
-    header_row, found = _find_header(ws, header_map)
+    data_row, found = _find_header(ws, header_map)
     sheet = {"name": ws.title.strip(), "rows": [], "columns": [], "duplicate_of": None,
              "problem": None}
-    if header_row is None:
+    if data_row is None:
         sheet["problem"] = f"No header row with a “{tag_label}” column found"
         return sheet
     columns, width = found
     sheet["columns"] = sorted(columns, key=columns.get)
     used = set(columns.values())
 
-    for row in ws.iter_rows(min_row=header_row + 1, values_only=True):
+    for row in ws.iter_rows(min_row=data_row, values_only=True):
         def cell(name):
             idx = columns.get(name)
             return row[idx] if idx is not None and idx < len(row) else None
@@ -186,7 +230,10 @@ def parse_sheet(ws, fields):
 
 
 def _signature(sheet):
-    return {(r["tag"].upper(), r["kw"]) for r in sheet["rows"]}
+    """Whole rows, so sheets that merely share tags (A01, A02...) aren't copies."""
+    # The area is left out: it is usually the sheet name, which differs between copies.
+    return {json.dumps({k: v for k, v in r.items() if k != "area"}, sort_keys=True,
+                       default=str).upper() for r in sheet["rows"]}
 
 
 def parse_workbook(source, fields=None):

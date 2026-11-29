@@ -49,6 +49,7 @@
         <span class="chip chip-ok">{{ sh.new }} new</span>
         {% if sh.existing %}<span class="chip chip-warn">{{ sh.existing }} already in section</span>{% endif %}
       {% endif %}
+      {% if sh.area_as %}<span class="chip">→ area {{ sh.area_as }}</span>{% endif %}
       {% if sh.duplicate_of %}<span class="chip chip-warn">looks like a copy of {{ sh.duplicate_of }}</span>{% endif %}
       {% if sh.problem %}<span class="muted small">{{ sh.problem }}</span>{% endif %}
       {% if sh.count and sh.found|length < fields|length %}

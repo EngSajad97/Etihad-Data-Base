@@ -9,6 +9,12 @@ motors, valves, pumps, trucks or anything else. Every item can have photos.
 The **Extraction Plant → Motor Data** section was imported from
 `data/MOTOR_DATA_1.xlsx`: about **500 motors** across 8 areas.
 
+**SwitchGear** sections (11 kV panels, from `data/SwitchGear_Data.xlsx`):
+**Sugar Plant** (New Power Plant and Old Power Plant as areas, 19 panels),
+**Extraction Plant** (6) and **Flour Mill Plant** (5). These are loaded once,
+automatically, when the site starts (see `seeds.py`); after that they're normal
+sections that can be edited, re-imported or deleted.
+
 ## Plants and sections
 
 - **Plants** (admins): add, rename, change icon, reorder on the home page, delete.
@@ -47,7 +53,10 @@ is added again with the same name.
 - **Import Excel** (📥 on a section page): upload a file with the section's headers
   in the first row (one sheet per area if the section uses Area). Each section has
   its own downloadable template. Motor sections also accept the `MOTOR_DATA_1.xlsx`
-  layout (MOTOR, MOTOR AMPS…). A preview shows each sheet, how many motors are new or already
+  layout (MOTOR, MOTOR AMPS…). Two-row headers work too: a merged "I CT Rating"
+  over "Primary | Secondary" is read as "I CT Rating Primary" and "I CT Rating
+  Secondary". A sheet name that is nearly an existing area ("NewPowerPalnt" →
+  "New Power Plant") imports into that area. A preview shows each sheet, how many motors are new or already
   in the section, and flags copied sheets (like EXTRACTION3). Choose to skip, update
   or re-add motors that already exist (matched by tag and area). 
 - **Bulk photo import** (📷 Bulk photos): choose a whole folder, many photos or a
@@ -155,6 +164,7 @@ records, so re-importing drops photos of the replaced Excel motors.
 | `app.py` | Flask web app (routes, upload, export) |
 | `db.py` | SQLite schema, connection and upgrades |
 | `fields.py` | Per-section headers: built-in and custom |
+| `seeds.py` | One-time data loads at start-up (SwitchGear) |
 | `accounts.py` | Login accounts, roles and change history |
 | `import_excel.py` | Excel → database import and cleaning |
 | `templates/`, `static/` | Pages and styling |
