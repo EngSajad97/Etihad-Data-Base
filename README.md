@@ -17,6 +17,12 @@ COOLING TOWER, DRYER, FEEDMILL).
 - **Motor page** with all its specs and a photo gallery. On a phone, tap to take a photo with the camera
 - **Add / edit / delete** motors
 - **Export to Excel**: the current search results, one sheet per area
+- **Import Excel** (📥 on a section page): upload a motor list in the same layout as
+  `MOTOR_DATA_1.xlsx` (one sheet per area, headers in the first row; only the MOTOR
+  column is required). A preview shows each sheet, how many motors are new or already
+  in the section, and flags copied sheets (like EXTRACTION3). Choose to skip, update
+  or re-add motors that already exist (matched by tag and area). A blank template is
+  available at `/excel-template.xlsx`.
 - **Bulk photo import** (📷 Bulk photos): choose a whole folder, many photos or a
   `.zip`. Each photo is matched to a motor by its file name, either the motor
   **tag** (`M10A.jpg`) or the **name plate** (`BIG 5 PUMPS.jpeg`). A name plate

@@ -9,6 +9,7 @@
   </div>
   {% if can_edit %}
   <div class="actions">
+    <a class="btn" href="{{ url_for('excel_import', plant_slug=plant.slug, section_slug=section.slug) }}">📥 Import Excel</a>
     <a class="btn" href="{{ url_for('photos_import', section=section.id) }}">📷 Bulk photos</a>
     <a class="btn btn-primary" href="{{ url_for('motor_new', section=section.id) }}">+ Add motor</a>
   </div>
@@ -81,7 +82,7 @@
     </tr>
   {% else %}
     <tr><td colspan="10" class="empty">
-      {% if stats.motors == 0 %}This section is empty.{% if can_edit %} <a href="{{ url_for('motor_new', section=section.id) }}">Add the first motor</a>.{% endif %}
+      {% if stats.motors == 0 %}This section is empty.{% if can_edit %} <a href="{{ url_for('excel_import', plant_slug=plant.slug, section_slug=section.slug) }}">Import an Excel file</a> or <a href="{{ url_for('motor_new', section=section.id) }}">add a motor</a>.{% endif %}
       {% else %}No motors match your search.{% endif %}</td></tr>
   {% endfor %}
   </tbody>

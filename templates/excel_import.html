@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Import Excel · {{ section.name }}{% endblock %}
+{% block content %}
+<nav class="crumbs"><a href="{{ url_for('index') }}">Plants</a> › <a href="{{ url_for('plant_page', plant_slug=section.plant_slug) }}">{{ section.plant_name }}</a> › <a href="{{ section_url(section) }}">{{ section.name }}</a></nav>
+<h1>Import Excel <span class="muted">· {{ section.plant_name }} › {{ section.name }}</span></h1>
+
+{% if step == "upload" %}
+<div class="card">
+  <p>Upload a motor list in the same layout as <strong>MOTOR_DATA</strong>:
+     <strong>one sheet per area</strong>, the sheet name is the area (e.g. BOILER), and the
+     first row holds the column headers. Only the <strong>MOTOR</strong> (tag) column is
+     required; any of these are recognised:</p>
+  <p class="header-list">
+    {% for h in ["MOTOR", "KW", "MOTOR AMPS", "CABLE SIZE", "RPM", "MANUFACTURER COMPANY", "MOTOR TYPE",
+                 "MOTOR SERIAL NUMBER", "MOTOR NAME PLATE", "LEVEL", "QTY", "NOTES", "AREA"] %}
+      <code>{{ h }}</code>
+    {% endfor %}
+  </p>
+  <p class="muted small">Values like <code>45KW</code> or <code>81A</code> are fine. kW and amps typed in
+     each other's columns are fixed automatically. You'll see a preview before anything is saved.</p>
+
+  <form class="import-form excel-form" method="post" enctype="multipart/form-data"
+        onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Reading…';">
+    <label class="dropzone">
+      <input type="file" name="file" accept=".xlsx,.xlsm" required
+             onchange="document.getElementById('picked').textContent = this.files[0] ? this.files[0].name : ''">
+      <span>📄 <strong>Choose an Excel file</strong><br><small>.xlsx</small></span>
+    </label>
+    <p id="picked" class="muted"></p>
+    <div class="actions">
+      <button class="btn btn-primary" type="submit">Upload and preview</button>
+      <a class="btn" href="{{ url_for('excel_template') }}">⬇ Download blank template</a>
+    </div>
+  </form>
+</div>
+
+{% else %}
+<form method="post">
+  <p class="muted">File <strong>{{ filename }}</strong>. Tick the sheets to import into
+     <strong>{{ section.name }}</strong>.</p>
+
+  {% for sh in sheets %}
+  <section class="card sheet-card {{ 'is-off' if not sh.checked }}">
+    <label class="sheet-head">
+      <input type="checkbox" name="sheet" value="{{ sh.i }}" {{ 'checked' if sh.checked }}
+             {{ 'disabled' if not sh.count }}>
+      <strong>{{ sh.name }}</strong>
+      <span class="chip">{{ sh.count }} motor{{ '' if sh.count == 1 else 's' }}</span>
+      {% if sh.count %}
+        <span class="chip chip-ok">{{ sh.new }} new</span>
+        {% if sh.existing %}<span class="chip chip-warn">{{ sh.existing }} already in section</span>{% endif %}
+      {% endif %}
+      {% if sh.duplicate_of %}<span class="chip chip-warn">looks like a copy of {{ sh.duplicate_of }}</span>{% endif %}
+      {% if sh.problem %}<span class="muted small">{{ sh.problem }}</span>{% endif %}
+    </label>
+    {% if sh.sample %}
+    <div class="table-wrap sample">
+      <table class="motors">
+        <thead><tr><th>Tag</th><th>Area</th><th class="num">kW</th><th class="num">Amps</th><th class="num">RPM</th><th>Cable</th><th>Manufacturer</th><th>Type</th><th>Name plate</th></tr></thead>
+        <tbody>
+        {% for r in sh.sample %}
+          <tr>
+            <td><strong>{{ r.tag }}</strong></td><td>{{ r.area }}</td>
+            <td class="num">{{ '%g' % r.kw if r.kw is not none else '—' }}</td>
+            <td class="num">{{ '%g' % r.amps if r.amps is not none else '—' }}</td>
+            <td class="num">{{ r.rpm or '—' }}</td><td>{{ r.cable_size or '—' }}</td>
+            <td>{{ r.manufacturer or '—' }}</td><td class="type">{{ r.motor_type or '—' }}</td>
+            <td>{{ r.nameplate or '—' }}</td>
+          </tr>
+        {% endfor %}
+        {% if sh.count > 5 %}<tr><td colspan="9" class="muted small">… and {{ sh.count - 5 }} more</td></tr>{% endif %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </section>
+  {% endfor %}
+
+  <section class="card">
+    <h2>Motors that are already in this section</h2>
+    <p class="muted small">Matched by tag and area.{% if total_existing %} {{ total_existing }} of the ticked rows already exist.{% endif %}</p>
+    <label class="radio"><input type="radio" name="mode" value="skip" checked>
+      <span><strong>Skip them</strong>: keep what's in the website, only add new motors</span></label>
+    <label class="radio"><input type="radio" name="mode" value="update">
+      <span><strong>Update them</strong>: use the Excel values (empty Excel cells keep the website value)</span></label>
+    <label class="radio"><input type="radio" name="mode" value="add">
+      <span><strong>Add them again</strong>: create duplicates</span></label>
+  </section>
+
+  <div class="actions">
+    <button class="btn btn-primary" type="submit">Import</button>
+    <button class="btn" type="submit" formaction="{{ url_for('excel_cancel', batch=batch) }}"
+            formnovalidate>Cancel</button>
+  </div>
+</form>
+<script>
+  for (const box of document.querySelectorAll('.sheet-head input[type=checkbox]'))
+    box.addEventListener('change', () => box.closest('.sheet-card').classList.toggle('is-off', !box.checked));
+</script>
+{% endif %}
+{% endblock %}

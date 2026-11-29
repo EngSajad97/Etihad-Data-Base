@@ -16,6 +16,7 @@ from openpyxl import Workbook
 from werkzeug.utils import secure_filename
 
 from db import DB_PATH, close_db, default_section_id, get_db, init_db
+from import_excel import ExcelError, insert_rows, parse_workbook
 from images import (best_match, build_targets, is_image_name, remove_if_unused,
                     store_image)
 
@@ -594,6 +595,142 @@ def photos_cancel(batch):
     section = section_by_id(_read_manifest(bdir)["section_id"])
     shutil.rmtree(bdir, ignore_errors=True)
     flash("Import cancelled", "ok")
+    return redirect(section_url(section))
+
+
+# ---- Excel import ---------------------------------------------------------
+
+EXCEL_TEMPLATE_HEADERS = ["MOTOR", "KW", "MOTOR AMPS", "CABLE SIZE", "RPM",
+                          "MANUFACTURER COMPANY", "MOTOR TYPE", "MOTOR SERIAL NUMBER",
+                          "MOTOR NAME PLATE", "LEVEL", "QTY", "NOTES"]
+
+
+@app.route("/excel-template.xlsx")
+def excel_template():
+    from openpyxl.styles import Font, PatternFill
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "AREA NAME"
+    ws.append(EXCEL_TEMPLATE_HEADERS)
+    ws.append(["M10A", "45KW", "81A", "3 x 50 + G25", 1482, "SEW-EURODRIVE",
+               "DRN225M4/EF/RS/TF", "", "M10A", 40, 1, "Example row: replace or delete"])
+    for cell in ws[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="A8803A")
+    for col, width in zip("ABCDEFGHIJKL", (16, 9, 12, 16, 8, 24, 30, 22, 20, 10, 6, 30)):
+        ws.column_dimensions[col].width = width
+    ws.freeze_panes = "A2"
+    help_ws = wb.create_sheet("HOW TO USE")
+    for line in ["One sheet per area: name each sheet after the area (e.g. BOILER, DRYER).",
+                 "Row 1 holds the column headers. Only MOTOR (the tag) is required.",
+                 "Values like 45KW or 81A are fine; units are removed automatically.",
+                 "Delete this HOW TO USE sheet or leave it; it has no MOTOR column so it is ignored.",
+                 "Upload in the website: open a section, click Import Excel."]:
+        help_ws.append([line])
+    help_ws.column_dimensions["A"].width = 100
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return send_file(buf, as_attachment=True, download_name="motor_template.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@app.route("/plant/<plant_slug>/<section_slug>/import-excel", methods=["GET", "POST"])
+@editor_required
+def excel_import(plant_slug, section_slug):
+    _plant, section_row = get_section(plant_slug, section_slug)
+    section = section_by_id(section_row["id"])
+    if request.method == "GET":
+        return render_template("excel_import.html", step="upload", section=section)
+
+    f = request.files.get("file")
+    if not f or not f.filename:
+        flash("Please choose an Excel file", "error")
+        return redirect(request.path)
+    if not f.filename.lower().endswith((".xlsx", ".xlsm")):
+        flash("Please upload an .xlsx file. For an old .xls file, open it in Excel "
+              "and “Save As” .xlsx first.", "error")
+        return redirect(request.path)
+    try:
+        sheets = parse_workbook(io.BytesIO(f.read()))
+    except ExcelError as e:
+        flash(str(e), "error")
+        return redirect(request.path)
+    if not any(sh["rows"] for sh in sheets):
+        flash("No motors found. Each sheet needs a header row with a MOTOR (tag) column.",
+              "error")
+        return redirect(request.path)
+
+    _clean_old_batches()
+    batch = uuid.uuid4().hex
+    bdir = os.path.join(PENDING_DIR, batch)
+    os.makedirs(bdir)
+    with open(os.path.join(bdir, "excel.json"), "w") as fh:
+        json.dump({"section_id": section["id"], "filename": secure_filename(f.filename),
+                   "sheets": sheets}, fh)
+    return redirect(url_for("excel_review", batch=batch))
+
+
+def _read_excel_batch(batch):
+    bdir = _batch_dir(batch)
+    path = os.path.join(bdir, "excel.json")
+    if not os.path.exists(path):
+        abort(404)
+    with open(path) as fh:
+        return bdir, json.load(fh)
+
+
+@app.route("/excel-import/<batch>", methods=["GET", "POST"])
+@editor_required
+def excel_review(batch):
+    bdir, data = _read_excel_batch(batch)
+    section = section_by_id(data["section_id"])
+    sheets = data["sheets"]
+    db = get_db()
+
+    if request.method == "POST":
+        mode = request.form.get("mode", "skip")
+        if mode not in ("skip", "update", "add"):
+            mode = "skip"
+        chosen = set(request.form.getlist("sheet"))
+        rows = [r for i, sh in enumerate(sheets) if str(i) in chosen for r in sh["rows"]]
+        if not rows:
+            flash("Tick at least one sheet to import", "error")
+            return redirect(request.path)
+        counts = insert_rows(db, section["id"], rows, mode=mode)
+        db.commit()
+        shutil.rmtree(bdir, ignore_errors=True)
+        parts = [f"{counts['added']} added"]
+        if counts["updated"]:
+            parts.append(f"{counts['updated']} updated")
+        if counts["skipped"]:
+            parts.append(f"{counts['skipped']} skipped (already in this section)")
+        flash("Excel import finished: " + ", ".join(parts), "ok")
+        return redirect(section_url(section))
+
+    existing = {(m["tag"].upper(), m["area"].upper()) for m in
+                db.execute("SELECT tag, area FROM motors WHERE section_id = ?", (section["id"],))}
+    summary = []
+    for i, sh in enumerate(sheets):
+        already = sum(1 for r in sh["rows"] if (r["tag"].upper(), r["area"].upper()) in existing)
+        summary.append({
+            "i": i, "name": sh["name"], "count": len(sh["rows"]), "existing": already,
+            "new": len(sh["rows"]) - already, "duplicate_of": sh["duplicate_of"],
+            "problem": sh["problem"], "columns": sh["columns"], "sample": sh["rows"][:5],
+            "checked": bool(sh["rows"]) and not sh["duplicate_of"],
+        })
+    return render_template("excel_import.html", step="review", section=section, batch=batch,
+                           filename=data["filename"], sheets=summary,
+                           total_existing=sum(s["existing"] for s in summary if s["checked"]))
+
+
+@app.route("/excel-import/<batch>/cancel", methods=["POST"])
+@editor_required
+def excel_cancel(batch):
+    bdir, data = _read_excel_batch(batch)
+    section = section_by_id(data["section_id"])
+    shutil.rmtree(bdir, ignore_errors=True)
+    flash("Excel import cancelled", "ok")
     return redirect(section_url(section))
 
 

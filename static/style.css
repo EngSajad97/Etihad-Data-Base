@@ -174,3 +174,18 @@ code { background: var(--bg); padding: .05rem .35rem; border-radius: 4px; font-s
 .section-admin summary { cursor: pointer; font-weight: 600; }
 .section-admin[open] summary { margin-bottom: .8rem; }
 .section-admin form + form, .section-admin form + p { margin-top: .8rem; }
+
+/* excel import */
+.header-list { display: flex; flex-wrap: wrap; gap: .35rem; }
+.excel-form { grid-template-columns: 1fr; }
+.excel-form .actions { grid-column: 1 / -1; }
+.sheet-card { margin-bottom: .8rem; padding: .9rem 1rem; }
+.sheet-card.is-off { opacity: .55; }
+.sheet-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; cursor: pointer; }
+.sheet-head input { width: 1.15rem; height: 1.15rem; accent-color: var(--primary); }
+.sample { margin-top: .7rem; border-radius: 8px; }
+.sample .motors td, .sample .motors th { padding: .35rem .6rem; font-size: .9rem; }
+.sample .motors tbody tr { cursor: default; }
+.radio { display: flex; gap: .55rem; align-items: flex-start; padding: .35rem 0; cursor: pointer; }
+.radio input { margin-top: .3rem; accent-color: var(--primary); }
+form > .actions { margin-top: 1rem; }
