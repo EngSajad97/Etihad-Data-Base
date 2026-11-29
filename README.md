@@ -31,11 +31,37 @@ the Excel file automatically. Uploaded photos are saved in `instance/uploads/`.
 **Back up the `instance/` folder.** It holds all edits and photos, and it is
 not stored in git.
 
-For production, use gunicorn and set a secret key:
+For production, use gunicorn and set a secret key and editor password:
 
 ```bash
-SECRET_KEY=some-long-random-string .venv/bin/gunicorn -w 2 -b 0.0.0.0:8000 app:app
+SECRET_KEY=some-long-random-string ADMIN_PASSWORD=your-password \
+  .venv/bin/gunicorn --preload -w 2 -b 0.0.0.0:8000 app:app
 ```
+
+## Access
+
+Everyone with the link can **view, search and export**. Adding, editing,
+deleting and uploading photos require the editor password, set with the
+`ADMIN_PASSWORD` environment variable. If it isn't set (local use), editing is open.
+
+## Hosting on Render
+
+`render.yaml` sets up everything: a web service plus a 1 GB persistent disk at
+`/var/data` for the database and photos.
+
+1. Sign in at https://dashboard.render.com with GitHub and allow Render to access
+   this repository.
+2. **New → Blueprint**, pick `Etihad-Data-Base`, then **Apply**.
+3. When asked for `ADMIN_PASSWORD`, type the password editors will use.
+4. Wait for the deploy to finish. The site is at
+   `https://etihad-motor-database.onrender.com` (or similar).
+
+Every push to `main` redeploys automatically. Data and photos on the disk are
+kept between deploys. Use Render's disk snapshots, or download the
+`/var/data` folder through the Render shell, as a backup.
+
+Cost: a persistent disk needs the **Starter** plan (about $7/month) plus
+about $0.25/GB/month for the disk.
 
 ## Re-importing the Excel file
 
@@ -68,3 +94,4 @@ records, so re-importing drops photos of the replaced Excel motors.
 | `import_excel.py` | Excel → database import and cleaning |
 | `templates/`, `static/` | Pages and styling |
 | `data/` | Original Excel source |
+| `render.yaml` | Render hosting configuration |

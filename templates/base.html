@@ -13,7 +13,14 @@
     </a>
     <nav>
       <a href="{{ url_for('index') }}">All motors</a>
-      <a class="btn btn-primary" href="{{ url_for('motor_new') }}">+ Add motor</a>
+      {% if can_edit %}
+        <a class="btn btn-primary" href="{{ url_for('motor_new') }}">+ Add motor</a>
+        {% if login_enabled %}
+          <form method="post" action="{{ url_for('logout') }}"><button class="btn" type="submit">Log out</button></form>
+        {% endif %}
+      {% else %}
+        <a class="btn" href="{{ url_for('login', next=request.full_path) }}">🔒 Log in to edit</a>
+      {% endif %}
     </nav>
   </header>
   <main class="container">

@@ -1,10 +1,12 @@
 """Etihad motor database: a small web app to search, edit and photograph motors."""
+import functools
+import hmac
 import io
 import os
 import uuid
 
 from flask import (Flask, abort, flash, redirect, render_template, request,
-                   send_file, send_from_directory, url_for)
+                   send_file, send_from_directory, session, url_for)
 from openpyxl import Workbook
 from werkzeug.utils import secure_filename
 
@@ -34,7 +36,56 @@ COLUMNS = [f[0] for f in FIELDS]
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "change-me-in-production")
 app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024  # 50 MB per request
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = os.environ.get("RENDER") is not None
 app.teardown_appcontext(close_db)
+
+# Editing needs this password. When it is not set (local use), editing is open.
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD")
+
+
+def can_edit():
+    return not ADMIN_PASSWORD or session.get("editor") is True
+
+
+def editor_required(view):
+    @functools.wraps(view)
+    def wrapped(*args, **kwargs):
+        if not can_edit():
+            flash("Please log in to make changes", "error")
+            return redirect(url_for("login", next=request.full_path))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+@app.context_processor
+def inject_auth():
+    return {"can_edit": can_edit(), "login_enabled": bool(ADMIN_PASSWORD)}
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    nxt = request.values.get("next", "")
+    if not nxt.startswith("/") or nxt.startswith("//"):
+        nxt = url_for("index")
+    if request.method == "POST":
+        given = request.form.get("password", "")
+        if ADMIN_PASSWORD and hmac.compare_digest(given.encode(), ADMIN_PASSWORD.encode()):
+            session.clear()
+            session["editor"] = True
+            session.permanent = True
+            flash("Logged in. You can now edit.", "ok")
+            return redirect(nxt)
+        flash("Wrong password", "error")
+    return render_template("login.html", next=nxt)
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    session.clear()
+    flash("Logged out", "ok")
+    return redirect(url_for("index"))
 
 
 def setup():
@@ -153,6 +204,7 @@ def motor_detail(motor_id):
 
 
 @app.route("/motor/new", methods=["GET", "POST"])
+@editor_required
 def motor_new():
     motor = {"area": request.args.get("area")}
     if request.method == "POST":
@@ -175,6 +227,7 @@ def motor_new():
 
 
 @app.route("/motor/<int:motor_id>/edit", methods=["GET", "POST"])
+@editor_required
 def motor_edit(motor_id):
     motor = get_motor(motor_id)
     if request.method == "POST":
@@ -198,6 +251,7 @@ def motor_edit(motor_id):
 
 
 @app.route("/motor/<int:motor_id>/delete", methods=["POST"])
+@editor_required
 def motor_delete(motor_id):
     motor = get_motor(motor_id)
     db = get_db()
@@ -210,6 +264,7 @@ def motor_delete(motor_id):
 
 
 @app.route("/motor/<int:motor_id>/images", methods=["POST"])
+@editor_required
 def motor_upload(motor_id):
     get_motor(motor_id)
     n = save_images(motor_id, request.files.getlist("images"))
@@ -219,6 +274,7 @@ def motor_upload(motor_id):
 
 
 @app.route("/image/<int:image_id>/delete", methods=["POST"])
+@editor_required
 def image_delete(image_id):
     db = get_db()
     img = db.execute("SELECT * FROM images WHERE id = ?", (image_id,)).fetchone()

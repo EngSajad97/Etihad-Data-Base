@@ -1,0 +1,27 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: etihad-motor-database
+    runtime: python
+    plan: starter            # a persistent disk needs a paid plan
+    region: frankfurt        # closest Render region to the Gulf
+    buildCommand: pip install -r requirements.txt
+    # --preload runs the one-time database setup before the workers start.
+    startCommand: gunicorn --preload --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT app:app
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: MOTOR_DB
+        value: /var/data/motors.db
+      - key: MOTOR_UPLOADS
+        value: /var/data/uploads
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ADMIN_PASSWORD
+        sync: false          # Render asks you to type this in during setup
+    disk:
+      name: motor-data
+      mountPath: /var/data
+      sizeGB: 1
