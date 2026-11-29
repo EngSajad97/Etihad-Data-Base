@@ -25,6 +25,17 @@ sections that can be edited, re-imported or deleted.
   An empty section can be deleted by an editor. A section that still has items can
   only be deleted by an admin, who must type its name.
 
+### Drawings & documents
+
+Each section has a **📐 Drawings & documents** card, e.g. for the **11 kV SLD** in the
+SwitchGear sections. Editors upload a PDF (multi-page is fine) or an image, up to
+60 MB, with a title; they can rename it, replace the file, show it first, or delete
+it. A section with several drawings shows them as tabs. Everyone can view them on
+the page with zoom, open them full screen, or download them. PDFs are drawn with
+PDF.js (bundled in `static/pdfjs`, Apache 2.0), so they display on phones too and
+need no internet access beyond the site itself. Files are stored in
+`instance/uploads/docs/` (on Render: `/var/data/uploads/docs/`).
+
 ### Headers
 
 When adding a section (or later in **Section settings → Headers**) you choose:

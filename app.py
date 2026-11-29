@@ -28,6 +28,9 @@ from import_excel import ExcelError, insert_rows, parse_workbook
 
 UPLOAD_DIR = os.environ.get("MOTOR_UPLOADS", os.path.join("instance", "uploads"))
 PENDING_DIR = os.path.join(UPLOAD_DIR, "_pending")
+DOCS_DIR = os.path.join(UPLOAD_DIR, "docs")
+DOC_MAX_BYTES = 60 * 1024 * 1024
+DOC_IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 PLANT_ICONS = ["🏭", "🍬", "🌻", "🌾", "🛢️", "🚚", "⚓", "⚡", "💧", "🔥", "🧪", "📦", "🏗️", "⚙"]
 
@@ -335,6 +338,7 @@ def plant_delete(plant_slug):
                             (plant["id"],)).fetchone()[0]
     db.execute("DELETE FROM section_fields WHERE section_id IN "
                "(SELECT id FROM sections WHERE plant_id = ?)", (plant["id"],))
+    _delete_documents("section_id IN (SELECT id FROM sections WHERE plant_id = ?)", (plant["id"],))
     db.execute("DELETE FROM sections WHERE plant_id = ?", (plant["id"],))
     db.execute("DELETE FROM plants WHERE id = ?", (plant["id"],))
     log_action("plant", f"Deleted plant {plant['name']} with {n_sections} section(s) "
@@ -434,6 +438,7 @@ def section_delete(plant_slug, section_slug):
             return redirect(back)
         delete_items("section_id = ?", (section["id"],))
     db.execute("DELETE FROM section_fields WHERE section_id = ?", (section["id"],))
+    _delete_documents("section_id = ?", (section["id"],))
     db.execute("DELETE FROM sections WHERE id = ?", (section["id"],))
     log_action("section", f"Deleted section {section['name']} from {plant['name']}"
                + (f" with {plural(count, item_word(section))}" if count else ""))
@@ -461,8 +466,10 @@ def section_page(plant_slug, section_slug):
         stats["kw"] = db.execute("SELECT COALESCE(SUM(kw), 0) FROM motors WHERE section_id = ?",
                                  (sid,)).fetchone()[0]
     plants = db.execute("SELECT id, name FROM plants ORDER BY sort, id").fetchall()
+    documents = db.execute("SELECT * FROM documents WHERE section_id = ? ORDER BY sort, id",
+                           (sid,)).fetchall()
     return render_template(
-        "section.html", plant=plant, section=section, items=items, stats=stats,
+        "section.html", documents=documents, plant=plant, section=section, items=items, stats=stats,
         fields=fields, list_fields=[f for f in fields if f["in_list"]],
         has=lambda key: has_field(fields, key),
         areas=distinct("area", sid) if has_field(fields, "area") else [],
@@ -614,6 +621,146 @@ def image_delete(image_id):
 @app.route("/uploads/<path:filename>")
 def uploaded_file(filename):
     return send_from_directory(os.path.abspath(UPLOAD_DIR), filename)
+
+
+# ---- section drawings & documents (e.g. 11 kV SLD) -------------------------
+
+def _delete_documents(where_sql, args):
+    db = get_db()
+    for (filename,) in db.execute(f"SELECT filename FROM documents WHERE {where_sql}", args).fetchall():
+        try:
+            os.remove(os.path.join(DOCS_DIR, filename))
+        except FileNotFoundError:
+            pass
+    db.execute(f"DELETE FROM documents WHERE {where_sql}", args)
+
+
+def _store_document(f):
+    """Validate and save an uploaded PDF or image. Returns (filename, kind, size)."""
+    name = f.filename or ""
+    ext = os.path.splitext(name)[1].lower()
+    data = f.read(DOC_MAX_BYTES + 1)
+    if len(data) > DOC_MAX_BYTES:
+        raise ValueError(f"{name} is larger than {DOC_MAX_BYTES // (1024 * 1024)} MB")
+    if ext == ".pdf":
+        if not data.startswith(b"%PDF"):
+            raise ValueError(f"{name} is not a valid PDF file")
+        kind = "pdf"
+    elif ext in DOC_IMAGE_EXT:
+        kind = "image"
+    else:
+        raise ValueError("Please upload a PDF, or an image (JPG, PNG)")
+    os.makedirs(DOCS_DIR, exist_ok=True)
+    stored = f"{uuid.uuid4().hex}{ext}"
+    with open(os.path.join(DOCS_DIR, stored), "wb") as out:
+        out.write(data)
+    return stored, kind, len(data)
+
+
+def get_document(doc_id):
+    doc = get_db().execute("SELECT * FROM documents WHERE id = ?", (doc_id,)).fetchone()
+    if doc is None:
+        abort(404)
+    return doc
+
+
+def _uploader_name():
+    user = accounts.current_user()
+    return (user["full_name"] or user["username"]) if user else None
+
+
+@app.route("/plant/<plant_slug>/<section_slug>/documents", methods=["POST"])
+@editor_required
+def document_upload(plant_slug, section_slug):
+    _plant, section = get_section(plant_slug, section_slug)
+    f = request.files.get("file")
+    back = section_url(section) + "#documents"
+    if not f or not f.filename:
+        flash("Please choose a PDF or image to upload", "error")
+        return redirect(back)
+    try:
+        stored, kind, size = _store_document(f)
+    except ValueError as e:
+        flash(str(e), "error")
+        return redirect(back)
+    db = get_db()
+    title = (request.form.get("title", "").strip()
+             or os.path.splitext(os.path.basename(f.filename))[0])[:120]
+    sort = db.execute("SELECT COALESCE(MAX(sort), -1) + 1 FROM documents WHERE section_id = ?",
+                      (section["id"],)).fetchone()[0]
+    cur = db.execute("INSERT INTO documents (section_id, title, filename, original_name, kind, size, "
+                     "sort, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                     (section["id"], title, stored, secure_filename(f.filename), kind, size, sort,
+                      _uploader_name()))
+    log_action("document", f"Uploaded {title} to {section['name']}", section_id=section["id"])
+    db.commit()
+    flash(f"“{title}” uploaded", "ok")
+    return redirect(section_url(section, doc=cur.lastrowid) + "#documents")
+
+
+@app.route("/document/<int:doc_id>")
+def document_view(doc_id):
+    doc = get_document(doc_id)
+    section = section_by_id(doc["section_id"])
+    return render_template("document.html", doc=doc, section=section)
+
+
+@app.route("/document/<int:doc_id>/file")
+def document_file(doc_id):
+    doc = get_document(doc_id)
+    download = request.args.get("download") == "1"
+    name = secure_filename(doc["title"]) or "document"
+    ext = os.path.splitext(doc["filename"])[1]
+    return send_from_directory(os.path.abspath(DOCS_DIR), doc["filename"],
+                               as_attachment=download, download_name=f"{name}{ext}")
+
+
+@app.route("/document/<int:doc_id>/edit", methods=["POST"])
+@editor_required
+def document_edit(doc_id):
+    doc = get_document(doc_id)
+    section = section_by_id(doc["section_id"])
+    db = get_db()
+    title = request.form.get("title", "").strip()[:120] or doc["title"]
+    f = request.files.get("file")
+    if f and f.filename:  # replace the file, keep the title and position
+        try:
+            stored, kind, size = _store_document(f)
+        except ValueError as e:
+            flash(str(e), "error")
+            return redirect(section_url(section, doc=doc_id) + "#documents")
+        db.execute("UPDATE documents SET filename = ?, original_name = ?, kind = ?, size = ?, "
+                   "uploaded_by = ?, uploaded_at = CURRENT_TIMESTAMP WHERE id = ?",
+                   (stored, secure_filename(f.filename), kind, size, _uploader_name(), doc_id))
+        try:
+            os.remove(os.path.join(DOCS_DIR, doc["filename"]))
+        except FileNotFoundError:
+            pass
+        log_action("document", f"Replaced the file of {title} in {section['name']}",
+                   section_id=section["id"])
+    if title != doc["title"]:
+        log_action("document", f"Renamed {doc['title']} to {title} in {section['name']}",
+                   section_id=section["id"])
+    db.execute("UPDATE documents SET title = ? WHERE id = ?", (title, doc_id))
+    move = request.form.get("move")
+    if move in ("first",):
+        db.execute("UPDATE documents SET sort = sort + 1 WHERE section_id = ?", (section["id"],))
+        db.execute("UPDATE documents SET sort = 0 WHERE id = ?", (doc_id,))
+    db.commit()
+    flash("Document updated", "ok")
+    return redirect(section_url(section, doc=doc_id) + "#documents")
+
+
+@app.route("/document/<int:doc_id>/delete", methods=["POST"])
+@editor_required
+def document_delete(doc_id):
+    doc = get_document(doc_id)
+    section = section_by_id(doc["section_id"])
+    _delete_documents("id = ?", (doc_id,))
+    log_action("document", f"Deleted {doc['title']} from {section['name']}", section_id=section["id"])
+    get_db().commit()
+    flash(f"“{doc['title']}” deleted", "ok")
+    return redirect(section_url(section) + "#documents")
 
 
 # ---- Excel export / template ---------------------------------------------

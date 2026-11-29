@@ -1,0 +1,112 @@
+{# Drawing / document viewer. PDFs are drawn with PDF.js so they show the same on
+   computers and phones (many phone browsers can't show a PDF inside a page). #}
+{% macro doc_viewer(doc, tall=False) %}
+<div class="doc-viewer {{ 'is-tall' if tall }}" data-src="{{ url_for('document_file', doc_id=doc.id) }}" data-kind="{{ doc.kind }}">
+  <div class="dv-bar">
+    <button type="button" class="btn btn-small" data-zoom="out" aria-label="Zoom out">−</button>
+    <span class="dv-level" aria-live="polite">Fit</span>
+    <button type="button" class="btn btn-small" data-zoom="in" aria-label="Zoom in">+</button>
+    <button type="button" class="btn btn-small" data-zoom="fit">Fit width</button>
+    <span class="dv-pages muted small"></span>
+    <span class="dv-spacer"></span>
+    {% if not tall %}<a class="btn btn-small" href="{{ url_for('document_view', doc_id=doc.id) }}">⛶ Full screen</a>{% endif %}
+    <a class="btn btn-small" href="{{ url_for('document_file', doc_id=doc.id, download=1) }}">⬇ Download</a>
+  </div>
+  <div class="dv-stage">
+    {% if doc.kind == 'image' %}
+      <img class="dv-img" src="{{ url_for('document_file', doc_id=doc.id) }}" alt="{{ doc.title }}">
+    {% else %}
+      <p class="dv-status muted">Loading drawing…</p>
+    {% endif %}
+  </div>
+</div>
+{% endmacro %}
+
+{% macro doc_viewer_script() %}
+<script src="{{ url_for('static', filename='pdfjs/pdf.min.js') }}"></script>
+<script>
+(function () {
+  const lib = window.pdfjsLib;
+  if (lib) lib.GlobalWorkerOptions.workerSrc = {{ url_for('static', filename='pdfjs/pdf.worker.min.js')|tojson }};
+  const MAX_PIXELS = 24e6;  // keep big drawings from exhausting phone memory
+
+  for (const viewer of document.querySelectorAll(".doc-viewer")) {
+    const stage = viewer.querySelector(".dv-stage");
+    const level = viewer.querySelector(".dv-level");
+    const pagesLabel = viewer.querySelector(".dv-pages");
+    let zoom = 1, pdf = null, renderId = 0;
+
+    const showZoom = () => { level.textContent = zoom === 1 ? "Fit" : Math.round(zoom * 100) + "%"; };
+
+    if (viewer.dataset.kind === "image") {
+      const img = stage.querySelector("img");
+      const apply = () => { img.style.width = (zoom * 100) + "%"; showZoom(); };
+      viewer.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-zoom]"); if (!b) return;
+        zoom = b.dataset.zoom === "fit" ? 1 : Math.min(8, Math.max(0.25, zoom * (b.dataset.zoom === "in" ? 1.25 : 0.8)));
+        apply();
+      });
+      continue;
+    }
+
+    const status = stage.querySelector(".dv-status");
+    if (!lib) { status.innerHTML = 'The viewer could not load. <a href="' + viewer.dataset.src + '">Open the PDF</a> instead.'; continue; }
+
+    async function render() {
+      const id = ++renderId;
+      const width = stage.clientWidth - 2;
+      const dpr = window.devicePixelRatio || 1;
+      const canvases = [];
+      for (let n = 1; n <= pdf.numPages; n++) {
+        const page = await pdf.getPage(n);
+        if (id !== renderId) return;  // a newer zoom started
+        const base = page.getViewport({ scale: 1 });
+        const scale = (width / base.width) * zoom;
+        const vp = page.getViewport({ scale });
+        let ratio = dpr;
+        if (vp.width * vp.height * ratio * ratio > MAX_PIXELS) ratio = Math.sqrt(MAX_PIXELS / (vp.width * vp.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.floor(vp.width * ratio);
+        canvas.height = Math.floor(vp.height * ratio);
+        canvas.style.width = Math.floor(vp.width) + "px";
+        canvas.style.height = Math.floor(vp.height) + "px";
+        await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp,
+                            transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : null }).promise;
+        if (id !== renderId) return;
+        canvases.push(canvas);
+      }
+      stage.replaceChildren(...canvases);
+      showZoom();
+    }
+
+    lib.getDocument(viewer.dataset.src).promise.then((doc) => {
+      pdf = doc;
+      pagesLabel.textContent = doc.numPages === 1 ? "1 page" : doc.numPages + " pages";
+      render();
+    }).catch(() => {
+      status.innerHTML = 'This PDF could not be shown here. <a href="' + viewer.dataset.src + '">Open it directly</a>.';
+    });
+
+    viewer.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-zoom]"); if (!b || !pdf) return;
+      const before = zoom;
+      zoom = b.dataset.zoom === "fit" ? 1 : Math.min(8, Math.max(0.5, zoom * (b.dataset.zoom === "in" ? 1.25 : 0.8)));
+      if (zoom !== before) {
+        // keep the middle of the view in place while zooming
+        const cx = (stage.scrollLeft + stage.clientWidth / 2) / stage.scrollWidth;
+        const cy = (stage.scrollTop + stage.clientHeight / 2) / stage.scrollHeight;
+        render().then(() => {
+          stage.scrollLeft = cx * stage.scrollWidth - stage.clientWidth / 2;
+          stage.scrollTop = cy * stage.scrollHeight - stage.clientHeight / 2;
+        });
+      }
+    });
+    let lastWidth = stage.clientWidth, timer;
+    window.addEventListener("resize", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (pdf && stage.clientWidth !== lastWidth) { lastWidth = stage.clientWidth; render(); } }, 250);
+    });
+  }
+})();
+</script>
+{% endmacro %}

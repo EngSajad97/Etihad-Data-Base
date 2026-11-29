@@ -246,3 +246,29 @@ h2.sub { font-size: 1rem; margin: 1rem 0 .5rem; }
   .he-use { grid-area: use; } .he-label { grid-area: label; } .he-list { grid-area: list; }
   .he-kind { grid-area: kind; } .he-move { grid-area: move; justify-content: flex-end; }
 }
+
+/* drawings & documents */
+.docs-card { margin-bottom: 1rem; }
+.docs-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; margin-bottom: .6rem; }
+.docs-head h2 { margin: 0; }
+.doc-tabs { display: flex; flex-wrap: wrap; gap: .35rem; }
+.doc-tab { padding: .3rem .7rem; border: 1px solid var(--border); border-radius: 999px; font-size: .88rem; color: var(--text); background: var(--bg); }
+.doc-tab.is-active { border-color: var(--primary); background: var(--accent-bg); font-weight: 600; }
+.doc-meta { margin: 0 0 .5rem; }
+.doc-viewer { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--bg); }
+.dv-bar { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; padding: .45rem .6rem; background: var(--surface); border-bottom: 1px solid var(--border); }
+.dv-level { min-width: 3.2rem; text-align: center; font-variant-numeric: tabular-nums; font-size: .9rem; }
+.dv-spacer { flex: 1; }
+.dv-stage { overflow: auto; max-height: 72vh; padding: .5rem; display: flex; flex-direction: column; align-items: flex-start; gap: .6rem; background: #8a8f98; }
+.doc-viewer.is-tall .dv-stage { max-height: calc(100vh - 220px); min-height: 60vh; }
+.dv-stage canvas { background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.25); display: block; flex: 0 0 auto; }
+.dv-img { max-width: none; width: 100%; background: #fff; display: block; flex: 0 0 auto; }
+.dv-status { color: #fff; padding: 2rem; }
+.dv-status a { color: #fff; text-decoration: underline; }
+.docs-admin { display: flex; flex-direction: column; gap: .5rem; margin-top: .8rem; }
+.docs-admin summary { list-style: none; display: inline-flex; }
+.docs-admin summary::-webkit-details-marker { display: none; }
+.docs-admin details[open] > summary { margin-bottom: .5rem; }
+.docs-admin details > form + form { margin-top: .5rem; }
+.doc-upload input[type=file] { flex: 1 1 220px; }
+.doc-title { margin-bottom: .1rem; }

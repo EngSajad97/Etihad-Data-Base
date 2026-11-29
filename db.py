@@ -97,6 +97,21 @@ CREATE TABLE IF NOT EXISTS images (
     uploaded_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_images_motor ON images(motor_id);
+
+-- Drawings and documents attached to a section (e.g. the 11 kV SLD as a PDF).
+CREATE TABLE IF NOT EXISTS documents (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    section_id    INTEGER NOT NULL REFERENCES sections(id) ON DELETE CASCADE,
+    title         TEXT NOT NULL,
+    filename      TEXT NOT NULL,
+    original_name TEXT,
+    kind          TEXT NOT NULL,          -- 'pdf' or 'image'
+    size          INTEGER,
+    sort          INTEGER NOT NULL DEFAULT 0,
+    uploaded_by   TEXT,
+    uploaded_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_documents_section ON documents(section_id);
 """
 
 _standalone = None
