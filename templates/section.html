@@ -26,67 +26,6 @@
   <div class="stat"><span class="stat-value">{{ stats.photos }}</span><span class="stat-label">Photos</span></div>
 </section>
 
-{% if documents or can_edit %}
-{% set selected_id = args.get('doc', '')|int(0) %}
-{% set current = (documents|selectattr('id', 'equalto', selected_id)|first) or documents|first %}
-<section class="card docs-card" id="documents">
-  <div class="docs-head">
-    <h2>📐 Drawings &amp; documents</h2>
-    {% if documents|length > 1 %}
-    <nav class="doc-tabs" aria-label="Documents">
-      {% for d in documents %}
-        <a class="doc-tab {{ 'is-active' if current and d.id == current.id }}" href="{{ section_url(section, doc=d.id) }}#documents">
-          {{ '📄' if d.kind == 'pdf' else '🖼' }} {{ d.title }}</a>
-      {% endfor %}
-    </nav>
-    {% endif %}
-  </div>
-
-  {% if current %}
-    <p class="doc-meta"><strong>{{ current.title }}</strong>
-      <span class="muted small">· {{ current.uploaded_at[:10] }}{% if current.uploaded_by %} · {{ current.uploaded_by }}{% endif %}
-      {% if current.size %} · {% if current.size >= 1048576 %}{{ '%.1f'|format(current.size / 1048576) }} MB{% else %}{{ (current.size / 1024)|round|int }} KB{% endif %}{% endif %}</span></p>
-    {{ doc_viewer(current) }}
-  {% else %}
-    <p class="muted">No drawings yet. Upload the 11 kV SLD or other drawings for {{ section.name }} as a PDF or image.</p>
-  {% endif %}
-
-  {% if can_edit %}
-  <div class="docs-admin">
-    <details {{ 'open' if not documents }}>
-      <summary class="btn btn-small">⬆ Upload a drawing</summary>
-      <form class="inline-form doc-upload" method="post" enctype="multipart/form-data"
-            action="{{ url_for('document_upload', plant_slug=plant.slug, section_slug=section.slug) }}"
-            onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Uploading…';">
-        <input name="title" maxlength="120" placeholder="Title, e.g. 11 kV SLD" aria-label="Title">
-        <input type="file" name="file" accept=".pdf,application/pdf,image/*" required aria-label="PDF or image">
-        <button class="btn btn-primary" type="submit">Upload</button>
-      </form>
-      <p class="muted small">PDF or image (JPG, PNG), up to 60 MB. Multi-page PDFs are fine.</p>
-    </details>
-    {% if current %}
-    <details>
-      <summary class="btn btn-small">✎ Edit “{{ current.title }}”</summary>
-      <form class="inline-form doc-upload" method="post" enctype="multipart/form-data"
-            action="{{ url_for('document_edit', doc_id=current.id) }}">
-        <input name="title" value="{{ current.title }}" maxlength="120" aria-label="Title" required>
-        <label class="small muted">Replace file <input type="file" name="file" accept=".pdf,application/pdf,image/*"></label>
-        {% if documents|length > 1 and documents[0].id != current.id %}
-          <label class="small muted"><input type="checkbox" name="move" value="first"> show first</label>
-        {% endif %}
-        <button class="btn" type="submit">Save</button>
-      </form>
-      <form method="post" action="{{ url_for('document_delete', doc_id=current.id) }}"
-            onsubmit="return confirm('Delete {{ current.title }}?')">
-        <button class="btn btn-small btn-danger" type="submit">Delete this drawing</button>
-      </form>
-    </details>
-    {% endif %}
-  </div>
-  {% endif %}
-</section>
-{% endif %}
-
 <form class="filters" method="get">
   <input type="search" name="q" value="{{ args.get('q', '') }}" placeholder="Search {{ word|lower }}s…">
   {% if has('area') %}
@@ -158,6 +97,67 @@
   </tbody>
 </table>
 </div>
+
+{% if documents or can_edit %}
+{% set selected_id = args.get('doc', '')|int(0) %}
+{% set current = (documents|selectattr('id', 'equalto', selected_id)|first) or documents|first %}
+<section class="card docs-card" id="documents">
+  <div class="docs-head">
+    <h2>📐 Drawings &amp; documents</h2>
+    {% if documents|length > 1 %}
+    <nav class="doc-tabs" aria-label="Documents">
+      {% for d in documents %}
+        <a class="doc-tab {{ 'is-active' if current and d.id == current.id }}" href="{{ section_url(section, doc=d.id) }}#documents">
+          {{ '📄' if d.kind == 'pdf' else '🖼' }} {{ d.title }}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+  </div>
+
+  {% if current %}
+    <p class="doc-meta"><strong>{{ current.title }}</strong>
+      <span class="muted small">· {{ current.uploaded_at[:10] }}{% if current.uploaded_by %} · {{ current.uploaded_by }}{% endif %}
+      {% if current.size %} · {% if current.size >= 1048576 %}{{ '%.1f'|format(current.size / 1048576) }} MB{% else %}{{ (current.size / 1024)|round|int }} KB{% endif %}{% endif %}</span></p>
+    {{ doc_viewer(current) }}
+  {% else %}
+    <p class="muted">No drawings yet. Upload the 11 kV SLD or other drawings for {{ section.name }} as a PDF or image.</p>
+  {% endif %}
+
+  {% if can_edit %}
+  <div class="docs-admin">
+    <details {{ 'open' if not documents }}>
+      <summary class="btn btn-small">⬆ Upload a drawing</summary>
+      <form class="inline-form doc-upload" method="post" enctype="multipart/form-data"
+            action="{{ url_for('document_upload', plant_slug=plant.slug, section_slug=section.slug) }}"
+            onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Uploading…';">
+        <input name="title" maxlength="120" placeholder="Title, e.g. 11 kV SLD" aria-label="Title">
+        <input type="file" name="file" accept=".pdf,application/pdf,image/*" required aria-label="PDF or image">
+        <button class="btn btn-primary" type="submit">Upload</button>
+      </form>
+      <p class="muted small">PDF or image (JPG, PNG), up to 60 MB. Multi-page PDFs are fine.</p>
+    </details>
+    {% if current %}
+    <details>
+      <summary class="btn btn-small">✎ Edit “{{ current.title }}”</summary>
+      <form class="inline-form doc-upload" method="post" enctype="multipart/form-data"
+            action="{{ url_for('document_edit', doc_id=current.id) }}">
+        <input name="title" value="{{ current.title }}" maxlength="120" aria-label="Title" required>
+        <label class="small muted">Replace file <input type="file" name="file" accept=".pdf,application/pdf,image/*"></label>
+        {% if documents|length > 1 and documents[0].id != current.id %}
+          <label class="small muted"><input type="checkbox" name="move" value="first"> show first</label>
+        {% endif %}
+        <button class="btn" type="submit">Save</button>
+      </form>
+      <form method="post" action="{{ url_for('document_delete', doc_id=current.id) }}"
+            onsubmit="return confirm('Delete {{ current.title }}?')">
+        <button class="btn btn-small btn-danger" type="submit">Delete this drawing</button>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endif %}
 
 {% if can_edit %}
 <details class="card section-admin" id="settings">

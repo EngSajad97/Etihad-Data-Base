@@ -248,7 +248,7 @@ h2.sub { font-size: 1rem; margin: 1rem 0 .5rem; }
 }
 
 /* drawings & documents */
-.docs-card { margin-bottom: 1rem; }
+.docs-card { margin-top: 1.25rem; }
 .docs-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; margin-bottom: .6rem; }
 .docs-head h2 { margin: 0; }
 .doc-tabs { display: flex; flex-wrap: wrap; gap: .35rem; }
