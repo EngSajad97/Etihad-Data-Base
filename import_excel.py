@@ -11,13 +11,16 @@ matched by header name, so sheets with different layouts all import. Values
 such as "45KW " or "81A" become numbers, and kW/amps typed into each other's
 columns (as on the original FEEDMILL sheet) are detected by unit and swapped.
 """
+import datetime as dt
+import json
 import re
 import sys
 
 import openpyxl
 
-FIELDS = ["tag", "area", "kw", "amps", "cable_size", "rpm", "manufacturer",
-          "motor_type", "serial_number", "nameplate", "level", "qty", "notes"]
+from fields import BUILTIN_KEYS, motor_field_specs
+
+FIELDS = BUILTIN_KEYS
 
 # Header text with spaces/punctuation removed -> database column.
 HEADER_MAP = {
@@ -93,26 +96,53 @@ def parse_int(value):
     return int(round(number)) if number is not None else None
 
 
-def _find_header(ws):
+def build_header_map(fields):
+    """Excel header -> key, for one section's headers. The section's own header
+    names come first; the usual motor-sheet names (MOTOR, MOTOR AMPS, ...) also
+    work for the built-in headers the section uses."""
+    keys = {f["key"] for f in fields}
+    header_map = {h: k for h, k in HEADER_MAP.items() if k in keys}
+    for f in fields:
+        header_map[header_key(f["label"])] = f["key"]
+    return header_map
+
+
+def _find_header(ws, header_map):
     """Find the header row in the first 10 rows: the one matching most known headers."""
     best = (0, None, None)
     for r_idx, row in enumerate(ws.iter_rows(min_row=1, max_row=10, values_only=True), start=1):
         columns = {}
         for c_idx, value in enumerate(row):
-            field = HEADER_MAP.get(header_key(value) or "")
-            if field and field not in columns:
-                columns[field] = c_idx
+            key = header_map.get(header_key(value) or "")
+            if key and key not in columns:
+                columns[key] = c_idx
         if "tag" in columns and len(columns) > best[0]:
             best = (len(columns), r_idx, (columns, len(row)))
     return best[1], best[2]
 
 
-def parse_sheet(ws):
-    header_row, found = _find_header(ws)
+def _convert(value, kind, key):
+    if kind == "number":
+        number, _unit = parse_quantity(value)
+        if number is None:
+            return None
+        return int(round(number)) if key in ("rpm", "qty") else number
+    if kind == "date":
+        if isinstance(value, (dt.datetime, dt.date)):
+            return value.date().isoformat() if isinstance(value, dt.datetime) else value.isoformat()
+        return clean_text(value)
+    return clean_text(value)
+
+
+def parse_sheet(ws, fields):
+    header_map = build_header_map(fields)
+    kinds = {f["key"]: f["kind"] for f in fields}
+    tag_label = next((f["label"] for f in fields if f["key"] == "tag"), "Tag")
+    header_row, found = _find_header(ws, header_map)
     sheet = {"name": ws.title.strip(), "rows": [], "columns": [], "duplicate_of": None,
              "problem": None}
     if header_row is None:
-        sheet["problem"] = "No header row with a MOTOR / TAG column found"
+        sheet["problem"] = f"No header row with a “{tag_label}” column found"
         return sheet
     columns, width = found
     sheet["columns"] = sorted(columns, key=columns.get)
@@ -126,32 +156,32 @@ def parse_sheet(ws):
         tag = clean_text(cell("tag"))
         if not tag or any(p in tag.upper() for p in PLACEHOLDER_TAGS):
             continue
-        kw, amps = parse_power_and_current(cell("kw"), cell("amps"))
-        manufacturer = clean_text(cell("manufacturer"))
-        if manufacturer:
-            manufacturer = manufacturer.upper()
-            manufacturer = MANUFACTURER_FIXES.get(manufacturer, manufacturer)
-        # Extra text in unlabeled columns (e.g. route descriptions) goes to notes.
-        extras = [clean_text(v) for i, v in enumerate(row)
-                  if i not in used and i < width and clean_text(v)]
-        notes = "; ".join(filter(None, [clean_text(cell("notes"))] + extras)) or None
-        sheet["rows"].append({
-            "tag": tag,
-            "area": clean_text(cell("area")) or sheet["name"],
-            "kw": kw,
-            "amps": amps,
-            "cable_size": clean_text(cell("cable_size")),
-            "rpm": parse_int(cell("rpm")),
-            "manufacturer": manufacturer,
-            "motor_type": clean_text(cell("motor_type")),
-            "serial_number": clean_text(cell("serial_number")),
-            "nameplate": clean_text(cell("nameplate")),
-            "level": clean_text(cell("level")),
-            "qty": parse_int(cell("qty")),
-            "notes": notes,
-        })
+        item = {k: None for k in FIELDS}
+        item["extra"] = {}
+        for key, kind in kinds.items():
+            value = _convert(cell(key), kind, key)
+            if key in item:
+                item[key] = value
+            elif value not in (None, ""):
+                item["extra"][key] = value
+        item["tag"] = tag
+        if "kw" in kinds or "amps" in kinds:
+            kw, amps = parse_power_and_current(cell("kw"), cell("amps"))
+            item["kw"] = kw if "kw" in kinds else None
+            item["amps"] = amps if "amps" in kinds else None
+        if item["manufacturer"]:
+            m = item["manufacturer"].upper()
+            item["manufacturer"] = MANUFACTURER_FIXES.get(m, m)
+        # The sheet name is the area unless there's an Area column.
+        item["area"] = (item["area"] or sheet["name"]) if "area" in kinds else ""
+        if "notes" in kinds:
+            # Extra text in unlabeled columns (e.g. route descriptions) goes to notes.
+            extras = [clean_text(v) for i, v in enumerate(row)
+                      if i not in used and i < width and clean_text(v)]
+            item["notes"] = "; ".join(filter(None, [item["notes"]] + extras)) or None
+        sheet["rows"].append(item)
     if not sheet["rows"]:
-        sheet["problem"] = "No motors in this sheet"
+        sheet["problem"] = "No rows in this sheet"
     return sheet
 
 
@@ -159,8 +189,10 @@ def _signature(sheet):
     return {(r["tag"].upper(), r["kw"]) for r in sheet["rows"]}
 
 
-def parse_workbook(source):
-    """Parse every sheet. `source` is a path or a file object of an .xlsx file."""
+def parse_workbook(source, fields=None):
+    """Parse every sheet. `source` is a path or a file object of an .xlsx file;
+    `fields` are the section's headers (default: the motor headers)."""
+    fields = fields or motor_field_specs()
     try:
         wb = openpyxl.load_workbook(source, data_only=True, read_only=True)
     except Exception as exc:
@@ -170,7 +202,7 @@ def parse_workbook(source):
     sheets = []
     try:
         for ws in wb.worksheets:
-            sheet = parse_sheet(ws)
+            sheet = parse_sheet(ws, fields)
             # A sheet that repeats an earlier sheet (like EXTRACTION3) is flagged.
             sig = _signature(sheet)
             for earlier in sheets:
@@ -192,20 +224,26 @@ def parse_workbook(source):
 def insert_rows(db, section_id, rows, mode="skip"):
     """Add parsed rows to a section.
 
-    mode "skip":   motors whose tag + area already exist in the section are left alone
+    mode "skip":   items whose tag + area already exist in the section are left alone
     mode "update": those motors get the Excel values (empty Excel cells keep the old value)
     mode "add":    every row is added, even if the same tag already exists
     Returns counts {"added", "updated", "skipped"}.
     """
     existing = {}
     for m in db.execute("SELECT id, tag, area FROM motors WHERE section_id = ?", (section_id,)):
-        existing.setdefault((m["tag"].upper(), m["area"].upper()), m["id"])
+        existing.setdefault((m["tag"].upper(), (m["area"] or "").upper()), m["id"])
     counts = {"added": 0, "updated": 0, "skipped": 0}
     for r in rows:
-        key = (r["tag"].upper(), r["area"].upper())
+        key = (r["tag"].upper(), (r.get("area") or "").upper())
         if key in existing and mode != "add":
             if mode == "update":
                 changes = {f: r[f] for f in FIELDS if r.get(f) not in (None, "")}
+                if r.get("extra"):
+                    old = db.execute("SELECT extra FROM motors WHERE id = ?",
+                                     (existing[key],)).fetchone()[0]
+                    merged = json.loads(old) if old else {}
+                    merged.update(r["extra"])
+                    changes["extra"] = json.dumps(merged, ensure_ascii=False)
                 db.execute(
                     f"UPDATE motors SET {', '.join(f + ' = ?' for f in changes)}, "
                     "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
@@ -215,9 +253,10 @@ def insert_rows(db, section_id, rows, mode="skip"):
                 counts["skipped"] += 1
             continue
         db.execute(
-            f"INSERT INTO motors (section_id, {', '.join(FIELDS)}, source) "
-            f"VALUES (?, {', '.join('?' * len(FIELDS))}, 'excel')",
-            [section_id] + [r.get(f) for f in FIELDS])
+            f"INSERT INTO motors (section_id, {', '.join(FIELDS)}, extra, source) "
+            f"VALUES (?, {', '.join('?' * len(FIELDS))}, ?, 'excel')",
+            [section_id] + [r.get(f) if f != "area" else (r.get(f) or "") for f in FIELDS]
+            + [json.dumps(r["extra"], ensure_ascii=False) if r.get("extra") else None])
         # Only motors that were in the section before this import count as
         # "existing": a tag listed twice in the same file (e.g. SW-1) is kept twice.
         counts["added"] += 1

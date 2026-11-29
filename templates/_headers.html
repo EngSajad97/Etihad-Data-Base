@@ -1,0 +1,101 @@
+{# Header editor: pick built-in headers, rename them, add your own, reorder.
+   rows: list of {key, label, kind, builtin, use, in_list} #}
+{% macro header_editor(rows) %}
+<div class="header-editor">
+  <div class="he-presets">
+    <span class="muted small">Quick pick:</span>
+    <button type="button" class="btn btn-small" data-preset="motor">Motor headers</button>
+    <button type="button" class="btn btn-small" data-preset="none">Only Tag</button>
+  </div>
+  <div class="he-head" aria-hidden="true">
+    <span>Use</span><span>Header name</span><span>Type</span><span>In list</span><span>Order</span>
+  </div>
+  <div class="he-rows">
+  {% for r in rows %}
+    {% set n = loop.index0 %}
+    <div class="he-row {{ 'is-off' if not r.use }}" data-key="{{ r.key }}">
+      <input type="hidden" name="f_row" value="{{ n }}">
+      <input type="hidden" name="f_key" value="{{ r.key }}">
+      <label class="he-use" title="Use this header">
+        <input type="checkbox" name="f_use_{{ n }}" value="1" {{ 'checked' if r.use or r.key == 'tag' }}
+               {{ 'disabled' if r.key == 'tag' }} aria-label="Use {{ r.label }}">
+      </label>
+      <input class="he-label" name="f_label" value="{{ r.label }}" maxlength="60" required aria-label="Header name">
+      {% if r.builtin %}
+        <input type="hidden" name="f_kind" value="{{ r.kind }}">
+        <span class="he-kind muted small">{{ KINDS[r.kind] }}{% if r.key == 'tag' %} · required{% endif %}</span>
+      {% else %}
+        <select name="f_kind" class="he-kind" aria-label="Type">
+          {% for k, label in KINDS.items() %}<option value="{{ k }}" {{ 'selected' if r.kind == k }}>{{ label }}</option>{% endfor %}
+        </select>
+      {% endif %}
+      <label class="he-list" title="Show as a column in the list">
+        <input type="checkbox" name="f_list_{{ n }}" value="1" {{ 'checked' if r.in_list or r.key == 'tag' }}
+               {{ 'disabled' if r.key == 'tag' }} aria-label="Show {{ r.label }} in list">
+      </label>
+      <span class="he-move">
+        {% if r.key != 'tag' %}
+        <button type="button" class="btn btn-small" data-move="-1" aria-label="Move up">↑</button>
+        <button type="button" class="btn btn-small" data-move="1" aria-label="Move down">↓</button>
+        {% endif %}
+      </span>
+    </div>
+  {% endfor %}
+  </div>
+  <button type="button" class="btn btn-small he-add">+ Add your own header</button>
+  <p class="muted small">Untick headers you don't need. Rename any header, e.g. “Tag” → “Valve No.”.
+     “In list” shows it as a column in the table; every used header appears on the item page,
+     in the form and in Excel.</p>
+</div>
+{% endmacro %}
+
+{% macro header_editor_script() %}
+<script>
+(function () {
+  const MOTOR = {{ ["tag", "area", "kw", "amps", "rpm", "cable_size", "manufacturer", "motor_type", "level"]|tojson }};
+  // A list keeps the order (an object would be sorted, putting "Date" first).
+  const KINDS = {{ KINDS.items()|list|tojson }};
+  for (const editor of document.querySelectorAll(".header-editor")) {
+    const rowsBox = editor.querySelector(".he-rows");
+    let next = rowsBox.children.length + 1000;
+    const sync = (row) => row.classList.toggle("is-off", !row.querySelector(".he-use input").checked);
+    rowsBox.addEventListener("change", (e) => { const row = e.target.closest(".he-row"); if (row) sync(row); });
+    rowsBox.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-move]"); if (!btn) return;
+      const row = btn.closest(".he-row");
+      if (btn.dataset.move === "-1") {
+        const prev = row.previousElementSibling;
+        if (prev && prev.dataset.key !== "tag") rowsBox.insertBefore(row, prev);
+      } else if (row.nextElementSibling) {
+        rowsBox.insertBefore(row.nextElementSibling, row);
+      }
+    });
+    editor.querySelector(".he-add").addEventListener("click", () => {
+      const n = next++;
+      const row = document.createElement("div");
+      row.className = "he-row"; row.dataset.key = "";
+      row.innerHTML = `
+        <input type="hidden" name="f_row" value="${n}"><input type="hidden" name="f_key" value="">
+        <label class="he-use"><input type="checkbox" name="f_use_${n}" value="1" checked aria-label="Use"></label>
+        <input class="he-label" name="f_label" maxlength="60" required placeholder="e.g. Pressure (bar)" aria-label="Header name">
+        <select name="f_kind" class="he-kind" aria-label="Type">${KINDS.map(([k, l]) => `<option value="${k}"${k === "text" ? " selected" : ""}>${l}</option>`).join("")}</select>
+        <label class="he-list"><input type="checkbox" name="f_list_${n}" value="1" checked aria-label="In list"></label>
+        <span class="he-move"><button type="button" class="btn btn-small" data-move="-1" aria-label="Move up">↑</button><button type="button" class="btn btn-small" data-move="1" aria-label="Move down">↓</button></span>`;
+      rowsBox.appendChild(row);
+      row.querySelector(".he-label").focus();
+    });
+    for (const btn of editor.querySelectorAll("[data-preset]")) {
+      btn.addEventListener("click", () => {
+        for (const row of rowsBox.querySelectorAll(".he-row")) {
+          const key = row.dataset.key; if (key === "tag" || !key) continue;
+          const on = btn.dataset.preset === "motor" && MOTOR.includes(key);
+          row.querySelector(".he-use input").checked = on;
+          row.querySelector(".he-list input").checked = on;
+          sync(row);
+        }
+      });
+    }
+  }
+})();
+</script>
+{% endmacro %}

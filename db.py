@@ -3,6 +3,8 @@ import sqlite3
 
 from flask import g, has_app_context
 
+import fields
+
 DB_PATH = os.environ.get("MOTOR_DB", os.path.join("instance", "motors.db"))
 
 PLANTS = [
@@ -129,25 +131,52 @@ def close_db(_exc=None):
 def init_db():
     """Create tables, and upgrade databases made before plants/sections existed."""
     db = get_db()
-    db.executescript(SCHEMA)
+    db.executescript(SCHEMA + fields.SCHEMA)
     cols = {r["name"] for r in db.execute("PRAGMA table_info(motors)")}
     if "section_id" not in cols:
         db.execute("ALTER TABLE motors ADD COLUMN section_id INTEGER REFERENCES sections(id)")
+    if "extra" not in cols:  # values of custom headers, as JSON
+        db.execute("ALTER TABLE motors ADD COLUMN extra TEXT")
+    section_cols = {r["name"] for r in db.execute("PRAGMA table_info(sections)")}
+    if "item_name" not in section_cols:  # what one row is called: Motor, Valve, Pump...
+        db.execute("ALTER TABLE sections ADD COLUMN item_name TEXT")
     db.execute("CREATE INDEX IF NOT EXISTS idx_motors_section ON motors(section_id)")
-    for sort, (slug, name, icon) in enumerate(PLANTS):
-        db.execute("INSERT OR IGNORE INTO plants (slug, name, icon, sort) VALUES (?, ?, ?, ?)",
-                   (slug, name, icon, sort))
-    section_id = default_section_id()
-    # Motors from before the upgrade belong to Extraction Plant > Motor Data.
-    db.execute("UPDATE motors SET section_id = ? WHERE section_id IS NULL", (section_id,))
+    fresh = db.execute("SELECT 1 FROM plants LIMIT 1").fetchone() is None
+    if fresh:  # first start only: plants deleted or renamed later stay that way
+        for sort, (slug, name, icon) in enumerate(PLANTS):
+            db.execute("INSERT INTO plants (slug, name, icon, sort) VALUES (?, ?, ?, ?)",
+                       (slug, name, icon, sort))
+    orphans = db.execute("SELECT 1 FROM motors WHERE section_id IS NULL LIMIT 1").fetchone()
+    if fresh or orphans:
+        # Motors from before plants existed belong to Extraction Plant > Motor Data.
+        section_id = default_section_id()
+        db.execute("UPDATE motors SET section_id = ? WHERE section_id IS NULL", (section_id,))
+    # Sections from before configurable headers are motor lists.
+    db.execute("UPDATE sections SET item_name = 'Motor' WHERE item_name IS NULL")
+    fields.ensure_default_fields(db)
     db.commit()
 
 
+def find_default_section_id():
+    """Extraction Plant > Motor Data, or None if it was deleted."""
+    row = get_db().execute(
+        "SELECT s.id FROM sections s JOIN plants p ON p.id = s.plant_id "
+        "WHERE p.slug = ? AND s.slug = ?", (DEFAULT_PLANT, DEFAULT_SECTION[0])).fetchone()
+    return row[0] if row else None
+
+
 def default_section_id():
+    """Extraction Plant > Motor Data, created if missing (first start, CLI import)."""
     db = get_db()
-    plant_id = db.execute("SELECT id FROM plants WHERE slug = ?", (DEFAULT_PLANT,)).fetchone()[0]
+    row = db.execute("SELECT id FROM plants WHERE slug = ?", (DEFAULT_PLANT,)).fetchone()
+    if row is None:
+        slug, name, icon = next(p for p in PLANTS if p[0] == DEFAULT_PLANT)
+        db.execute("INSERT INTO plants (slug, name, icon, sort) VALUES (?, ?, ?, ?)",
+                   (slug, name, icon, 1))
+        row = db.execute("SELECT id FROM plants WHERE slug = ?", (DEFAULT_PLANT,)).fetchone()
+    plant_id = row[0]
     slug, name = DEFAULT_SECTION
-    db.execute("INSERT OR IGNORE INTO sections (plant_id, slug, name) VALUES (?, ?, ?)",
-               (plant_id, slug, name))
+    db.execute("INSERT OR IGNORE INTO sections (plant_id, slug, name, item_name) "
+               "VALUES (?, ?, ?, 'Motor')", (plant_id, slug, name))
     return db.execute("SELECT id FROM sections WHERE plant_id = ? AND slug = ?",
                       (plant_id, slug)).fetchone()[0]

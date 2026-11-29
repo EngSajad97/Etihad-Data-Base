@@ -6,18 +6,17 @@
 
 {% if step == "upload" %}
 <div class="card">
-  <p>Upload a motor list in the same layout as <strong>MOTOR_DATA</strong>:
-     <strong>one sheet per area</strong>, the sheet name is the area (e.g. BOILER), and the
-     first row holds the column headers. Only the <strong>MOTOR</strong> (tag) column is
-     required; any of these are recognised:</p>
+  {% set has_area = fields|selectattr('key', 'equalto', 'area')|list %}
+  <p>Upload an Excel file with this section's headers in the first row
+     {%- if has_area %}, <strong>one sheet per area</strong> (the sheet name is the area, e.g. BOILER){% endif %}.
+     Only <strong>{{ fields[0].label }}</strong> is required. This section's headers:</p>
   <p class="header-list">
-    {% for h in ["MOTOR", "KW", "MOTOR AMPS", "CABLE SIZE", "RPM", "MANUFACTURER COMPANY", "MOTOR TYPE",
-                 "MOTOR SERIAL NUMBER", "MOTOR NAME PLATE", "LEVEL", "QTY", "NOTES", "AREA"] %}
-      <code>{{ h }}</code>
-    {% endfor %}
+    {% for f in fields %}<code>{{ f.label }}</code>{% endfor %}
   </p>
-  <p class="muted small">Values like <code>45KW</code> or <code>81A</code> are fine. kW and amps typed in
-     each other's columns are fixed automatically. You'll see a preview before anything is saved.</p>
+  <p class="muted small">The easiest way: download the template below, fill it in and upload it.
+     {% if fields|selectattr('key', 'equalto', 'kw')|list %}Motor sheets like MOTOR_DATA (MOTOR, MOTOR AMPS…) are recognised too, and
+     values like <code>45KW</code> or <code>81A</code> are fine.{% endif %}
+     You'll see a preview before anything is saved.</p>
 
   <form class="import-form excel-form" method="post" enctype="multipart/form-data"
         onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Reading…';">
@@ -29,7 +28,7 @@
     <p id="picked" class="muted"></p>
     <div class="actions">
       <button class="btn btn-primary" type="submit">Upload and preview</button>
-      <a class="btn" href="{{ url_for('excel_template') }}">⬇ Download blank template</a>
+      <a class="btn" href="{{ url_for('section_template', plant_slug=section.plant_slug, section_slug=section.slug) }}">⬇ Download template for {{ section.name }}</a>
     </div>
   </form>
 </div>
@@ -45,30 +44,31 @@
       <input type="checkbox" name="sheet" value="{{ sh.i }}" {{ 'checked' if sh.checked }}
              {{ 'disabled' if not sh.count }}>
       <strong>{{ sh.name }}</strong>
-      <span class="chip">{{ sh.count }} motor{{ '' if sh.count == 1 else 's' }}</span>
+      <span class="chip">{{ plural(sh.count, item_word(section)) }}</span>
       {% if sh.count %}
         <span class="chip chip-ok">{{ sh.new }} new</span>
         {% if sh.existing %}<span class="chip chip-warn">{{ sh.existing }} already in section</span>{% endif %}
       {% endif %}
       {% if sh.duplicate_of %}<span class="chip chip-warn">looks like a copy of {{ sh.duplicate_of }}</span>{% endif %}
       {% if sh.problem %}<span class="muted small">{{ sh.problem }}</span>{% endif %}
+      {% if sh.count and sh.found|length < fields|length %}
+        <span class="muted small">Columns found: {{ sh.found|join(', ') }}</span>
+      {% endif %}
     </label>
     {% if sh.sample %}
     <div class="table-wrap sample">
       <table class="motors">
-        <thead><tr><th>Tag</th><th>Area</th><th class="num">kW</th><th class="num">Amps</th><th class="num">RPM</th><th>Cable</th><th>Manufacturer</th><th>Type</th><th>Name plate</th></tr></thead>
+        <thead><tr>{% for f in preview_fields %}<th class="{{ 'num' if f.kind == 'number' }}">{{ f.label }}</th>{% endfor %}</tr></thead>
         <tbody>
         {% for r in sh.sample %}
           <tr>
-            <td><strong>{{ r.tag }}</strong></td><td>{{ r.area }}</td>
-            <td class="num">{{ '%g' % r.kw if r.kw is not none else '—' }}</td>
-            <td class="num">{{ '%g' % r.amps if r.amps is not none else '—' }}</td>
-            <td class="num">{{ r.rpm or '—' }}</td><td>{{ r.cable_size or '—' }}</td>
-            <td>{{ r.manufacturer or '—' }}</td><td class="type">{{ r.motor_type or '—' }}</td>
-            <td>{{ r.nameplate or '—' }}</td>
+            {% for v in r %}
+              {% set f = preview_fields[loop.index0] %}
+              <td class="{{ 'num' if f.kind == 'number' }}{{ ' type' if f.key == 'motor_type' }}">{% if loop.first %}<strong>{{ v }}</strong>{% else %}{{ v if v is not none else '—' }}{% endif %}</td>
+            {% endfor %}
           </tr>
         {% endfor %}
-        {% if sh.count > 5 %}<tr><td colspan="9" class="muted small">… and {{ sh.count - 5 }} more</td></tr>{% endif %}
+        {% if sh.count > 5 %}<tr><td colspan="{{ preview_fields|length }}" class="muted small">… and {{ sh.count - 5 }} more</td></tr>{% endif %}
         </tbody>
       </table>
     </div>
@@ -77,10 +77,10 @@
   {% endfor %}
 
   <section class="card">
-    <h2>Motors that are already in this section</h2>
-    <p class="muted small">Matched by tag and area.{% if total_existing %} {{ total_existing }} of the ticked rows already exist.{% endif %}</p>
+    <h2>{{ item_word(section) }}s that are already in this section</h2>
+    <p class="muted small">Matched by {{ fields[0].label }}{{ ' and area' if fields|selectattr('key', 'equalto', 'area')|list }}.{% if total_existing %} {{ total_existing }} of the ticked rows already exist.{% endif %}</p>
     <label class="radio"><input type="radio" name="mode" value="skip" checked>
-      <span><strong>Skip them</strong>: keep what's in the website, only add new motors</span></label>
+      <span><strong>Skip them</strong>: keep what's in the website, only add new ones</span></label>
     <label class="radio"><input type="radio" name="mode" value="update">
       <span><strong>Update them</strong>: use the Excel values (empty Excel cells keep the website value)</span></label>
     <label class="radio"><input type="radio" name="mode" value="add">

@@ -1,19 +1,21 @@
 {% extends "base.html" %}
 {% block title %}{{ motor.tag }} · Etihad Equipment Database{% endblock %}
 {% block content %}
-<nav class="crumbs"><a href="{{ url_for('index') }}">Plants</a> › <a href="{{ url_for('plant_page', plant_slug=section.plant_slug) }}">{{ section.plant_name }}</a> › <a href="{{ section_url(section) }}">{{ section.name }}</a> › <a href="{{ section_url(section, area=motor.area) }}">{{ motor.area }}</a></nav>
+<nav class="crumbs"><a href="{{ url_for('index') }}">Plants</a> › <a href="{{ url_for('plant_page', plant_slug=section.plant_slug) }}">{{ section.plant_name }}</a> › <a href="{{ section_url(section) }}">{{ section.name }}</a> {% if motor.area %}› <a href="{{ section_url(section, area=motor.area) }}">{{ motor.area }}</a>{% endif %}</nav>
+{% set word = item_word(section) %}
 
 <div class="detail-head">
   <div>
     <h1>{{ motor.tag }}</h1>
-    <span class="chip">{{ motor.area }}</span>
-    {% if motor.kw is not none %}<span class="chip chip-accent">{{ '%g' % motor.kw }} kW</span>{% endif %}
+    <span class="chip">{{ word }}</span>
+    {% if motor.area and fields|selectattr('key', 'equalto', 'area')|list %}<span class="chip">{{ motor.area }}</span>{% endif %}
+    {% if motor.kw is not none and fields|selectattr('key', 'equalto', 'kw')|list %}<span class="chip chip-accent">{{ '%g' % motor.kw }} kW</span>{% endif %}
   </div>
   {% if can_edit %}
   <div class="actions">
     <a class="btn" href="{{ url_for('motor_edit', motor_id=motor.id) }}">✎ Edit</a>
     <form method="post" action="{{ url_for('motor_delete', motor_id=motor.id) }}"
-          onsubmit="return confirm('Delete motor {{ motor.tag }} and all its photos?')">
+          onsubmit="return confirm('Delete {{ word|lower }} {{ motor.tag }} and all its photos?')">
       <button class="btn btn-danger" type="submit">Delete</button>
     </form>
   </div>
@@ -24,11 +26,10 @@
   <section class="card">
     <h2>Details</h2>
     <dl class="specs">
-      {% for col, label, kind in fields if col not in ('tag', 'area') %}
-        <dt>{{ label }}</dt>
-        <dd>{% if motor[col] is none or motor[col] == '' %}<span class="muted">—</span>
-            {% elif kind == 'number' %}{{ '%g' % motor[col] }}
-            {% else %}{{ motor[col] }}{% endif %}</dd>
+      {% for f in fields if f.key not in ('tag', 'area') %}
+        {% set v = cell_value(motor, f) %}
+        <dt>{{ f.label }}</dt>
+        <dd>{% if v is none %}<span class="muted">—</span>{% else %}{{ v }}{% endif %}</dd>
       {% endfor %}
     </dl>
     <p class="muted small">Last updated {{ motor.updated_at }} UTC</p>

@@ -66,7 +66,7 @@ def build_targets(motors):
     targets = []
     by_plate = {}
     for m in motors:
-        targets.append({"value": f"m:{m['id']}", "label": f"{m['tag']}  ({m['area']})",
+        targets.append({"value": f"m:{m['id']}", "label": f"{m['tag']}  ({m['area']})" if m["area"] else m["tag"],
                         "keys": [normalize(m["tag"])], "words": [words(m["tag"])], "count": 1})
         if m["nameplate"]:
             by_plate.setdefault(m["nameplate"], []).append(m)

@@ -13,12 +13,28 @@
     <span class="plant-name">{{ p.name }}</span>
     <span class="plant-meta">
       {% if p.sections %}
-        {{ p.sections }} section{{ '' if p.sections == 1 else 's' }} · {{ p.motors }} motor{{ '' if p.motors == 1 else 's' }}
+        {{ plural(p.sections, 'section') }} · {{ plural(p.items, 'item') }}
       {% else %}
         No data yet
       {% endif %}
     </span>
   </a>
+  {% else %}
+  <div class="card empty-state"><p>No plants yet.</p></div>
   {% endfor %}
 </div>
+
+{% if is_admin %}
+<details class="card admin-panel">
+  <summary>+ Add a plant</summary>
+  <form class="inline-form" method="post" action="{{ url_for('plant_new') }}">
+    <select name="icon" aria-label="Icon" class="icon-select">
+      {% for i in PLANT_ICONS %}<option>{{ i }}</option>{% endfor %}
+    </select>
+    <input name="name" placeholder="Plant name, e.g. Feed Mill" required maxlength="80" aria-label="Plant name">
+    <button class="btn btn-primary" type="submit">Add plant</button>
+  </form>
+  <p class="muted small">To rename, reorder or delete a plant, open it and use <strong>Plant settings</strong>.</p>
+</details>
+{% endif %}
 {% endblock %}

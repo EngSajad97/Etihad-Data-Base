@@ -6,9 +6,9 @@
 
 {% if step == "upload" %}
 <div class="card">
-  <p>Upload many nameplate photos at once. Name each photo after the motor's
+  <p>Upload many nameplate photos at once. Name each photo after the item's
      <strong>tag</strong> (e.g. <code>M10A.jpg</code>) or its <strong>name plate</strong>
-     (e.g. <code>BIG 5 PUMPS.jpeg</code>). A name plate photo is attached to every motor
+     (e.g. <code>BIG 5 PUMPS.jpeg</code>). A name plate photo is attached to every item
      that shares that name plate. Add <code>(2)</code>, <code>(3)</code>… for extra photos of
      the same motor. You'll check every match before anything is saved.</p>
 
@@ -70,7 +70,7 @@
   const frag = document.createDocumentFragment();
   const skip = new Option("— Skip this photo —", "");
   frag.appendChild(skip);
-  const groups = { "p": "Name plates (all motors sharing it)", "m": "Single motor" };
+  const groups = { "p": "Name plates (all items sharing it)", "m": "Single item" };
   let current = null, lastKind = null;
   for (const o of OPTIONS) {
     const kind = o.v[0];

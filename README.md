@@ -1,14 +1,41 @@
 # Etihad Equipment Database
 
-A web app for Etihad's equipment data. The home page lists the plants:
-**Sugar Plant, Extraction Plant, Flour Mill Plant, Oil Plant, Transport Section,
-Port Section**. Each plant has sections, and each section holds a motor list with
-photos (name plates, motors, cabling) for each motor. Editors can add, rename and
-delete sections from the plant page; a section can only be deleted when it's empty.
+A web app for Etihad's equipment data, organized as **plants → sections → items**.
+The home page lists the plants (Sugar Plant, Extraction Plant, Flour Mill Plant,
+Oil Plant, Transport Section, Port Section at first start). Each plant has
+sections, and **each section chooses its own headers**, so a section can hold
+motors, valves, pumps, trucks or anything else. Every item can have photos.
 
-The **Extraction Plant → Motor Data** section was imported from `data/MOTOR_DATA_1.xlsx`: about **500 motors** across
-8 areas (PREPRATION, EXTRACTION, SILO FORM, MEAL & HULLS, BOILER,
-COOLING TOWER, DRYER, FEEDMILL).
+The **Extraction Plant → Motor Data** section was imported from
+`data/MOTOR_DATA_1.xlsx`: about **500 motors** across 8 areas.
+
+## Plants and sections
+
+- **Plants** (admins): add, rename, change icon, reorder on the home page, delete.
+  Deleting a plant deletes its sections, items and photos; you must type the plant
+  name to confirm.
+- **Sections** (editors): add with a name, what one item is called (Motor, Valve,
+  Truck…) and the headers. Rename, move to another plant, change headers, delete.
+  An empty section can be deleted by an editor. A section that still has items can
+  only be deleted by an admin, who must type its name.
+
+### Headers
+
+When adding a section (or later in **Section settings → Headers**) you choose:
+
+- **Built-in headers:** Tag, Area, kW, Amps, RPM, Cable, Manufacturer, Type,
+  Serial number, Name plate, Level, Quantity, Notes. Tick the ones you need and
+  rename any of them (e.g. "Tag" → "Valve No."). Using Area gives area filters and
+  one Excel sheet per area; kW gives kW filters and totals; Name plate lets one
+  photo attach to all items sharing it.
+- **Your own headers** with a type: text, number, long text or date
+  (e.g. "Pressure (bar)", "Next service").
+- **In list:** whether a header is a column in the section's table. Every used
+  header appears on the item page, in the form and in Excel.
+- Order with ↑ ↓. The first header (Tag) is always used and required.
+
+Removing a header only hides it: the values are kept and come back if the header
+is added again with the same name.
 
 ## Features
 
@@ -17,12 +44,12 @@ COOLING TOWER, DRYER, FEEDMILL).
 - **Motor page** with all its specs and a photo gallery. On a phone, tap to take a photo with the camera
 - **Add / edit / delete** motors
 - **Export to Excel**: the current search results, one sheet per area
-- **Import Excel** (📥 on a section page): upload a motor list in the same layout as
-  `MOTOR_DATA_1.xlsx` (one sheet per area, headers in the first row; only the MOTOR
-  column is required). A preview shows each sheet, how many motors are new or already
+- **Import Excel** (📥 on a section page): upload a file with the section's headers
+  in the first row (one sheet per area if the section uses Area). Each section has
+  its own downloadable template. Motor sections also accept the `MOTOR_DATA_1.xlsx`
+  layout (MOTOR, MOTOR AMPS…). A preview shows each sheet, how many motors are new or already
   in the section, and flags copied sheets (like EXTRACTION3). Choose to skip, update
-  or re-add motors that already exist (matched by tag and area). A blank template is
-  available at `/excel-template.xlsx`.
+  or re-add motors that already exist (matched by tag and area). 
 - **Bulk photo import** (📷 Bulk photos): choose a whole folder, many photos or a
   `.zip`. Each photo is matched to a motor by its file name, either the motor
   **tag** (`M10A.jpg`) or the **name plate** (`BIG 5 PUMPS.jpeg`). A name plate
@@ -127,6 +154,7 @@ records, so re-importing drops photos of the replaced Excel motors.
 |---|---|
 | `app.py` | Flask web app (routes, upload, export) |
 | `db.py` | SQLite schema, connection and upgrades |
+| `fields.py` | Per-section headers: built-in and custom |
 | `accounts.py` | Login accounts, roles and change history |
 | `import_excel.py` | Excel → database import and cleaning |
 | `templates/`, `static/` | Pages and styling |

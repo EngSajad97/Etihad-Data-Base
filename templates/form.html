@@ -1,22 +1,25 @@
 {% extends "base.html" %}
-{% block title %}{{ 'Add motor' if is_new else 'Edit ' ~ motor.tag }} · Etihad Equipment Database{% endblock %}
+{% block title %}{{ ('Add ' ~ item_word(section)|lower) if is_new else 'Edit ' ~ motor.tag }} · Etihad Equipment Database{% endblock %}
 {% block content %}
+{% set word = item_word(section) %}
 <nav class="crumbs"><a href="{{ url_for('index') }}">Plants</a> › <a href="{{ url_for('plant_page', plant_slug=section.plant_slug) }}">{{ section.plant_name }}</a> › <a href="{{ section_url(section) }}">{{ section.name }}</a>{% if not is_new %} › <a href="{{ url_for('motor_detail', motor_id=motor_id) }}">{{ motor.tag }}</a>{% endif %}</nav>
-<h1>{{ 'Add a motor' if is_new else 'Edit ' ~ motor.tag }}</h1>
+<h1>{{ ('Add a ' ~ word|lower) if is_new else 'Edit ' ~ motor.tag }}</h1>
 
 <form class="card form" method="post" enctype="multipart/form-data">
   <div class="form-grid">
-  {% for col, label, kind in fields %}
-    <label class="{{ 'full' if kind == 'textarea' else '' }}">
-      <span>{{ label }}{% if col in ('tag', 'area') %} *{% endif %}</span>
-      {% if kind == 'textarea' %}
-        <textarea name="{{ col }}" rows="3">{{ motor[col] or '' }}</textarea>
+  {% for f in fields %}
+    {% set v = get(f.key) %}
+    <label class="{{ 'full' if f.kind == 'textarea' else '' }}">
+      <span>{{ f.label }}{% if f.key == 'tag' %} *{% endif %}</span>
+      {% if f.kind == 'textarea' %}
+        <textarea name="{{ f.key }}" rows="3">{{ v if v is not none else '' }}</textarea>
       {% else %}
-        <input name="{{ col }}" type="{{ 'number' if kind == 'number' else 'text' }}"
-               {% if kind == 'number' %}step="any"{% endif %}
-               {% if col in ('tag', 'area') %}required{% endif %}
-               {% if col == 'area' %}list="areas"{% elif col == 'manufacturer' %}list="manufacturers"{% endif %}
-               value="{{ motor[col] if motor[col] is not none else '' }}">
+        <input name="{{ f.key }}"
+               type="{{ {'number': 'number', 'date': 'date'}.get(f.kind, 'text') }}"
+               {% if f.kind == 'number' %}step="any"{% endif %}
+               {% if f.key == 'tag' %}required{% endif %}
+               {% if f.key == 'area' %}list="areas"{% elif f.key == 'manufacturer' %}list="manufacturers"{% endif %}
+               value="{{ v if v is not none else '' }}">
       {% endif %}
     </label>
   {% endfor %}
@@ -30,7 +33,11 @@
   <datalist id="areas">{% for a in areas %}<option value="{{ a }}">{% endfor %}</datalist>
   <datalist id="manufacturers">{% for m in manufacturers %}<option value="{{ m }}">{% endfor %}</datalist>
   <div class="actions">
-    <button class="btn btn-primary" type="submit">{{ 'Add motor' if is_new else 'Save changes' }}</button>
+    <button class="btn btn-primary" type="submit">{{ ('Add ' ~ word|lower) if is_new else 'Save changes' }}</button>
   </div>
+  {% if can_edit %}
+  <p class="muted small">Need a different field? Change the headers in
+    <a href="{{ section_url(section) }}#settings">Section settings</a>.</p>
+  {% endif %}
 </form>
 {% endblock %}

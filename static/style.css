@@ -215,3 +215,34 @@ table.mini td { padding: .1rem .5rem .1rem 0; border: 0; }
 h2.sub { font-size: 1rem; margin: 1rem 0 .5rem; }
 .changes { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .35rem; font-size: .9rem; }
 .pager { margin-top: 1rem; }
+
+/* header editor & admin panels */
+.admin-panel { margin-top: 1.25rem; }
+.admin-panel summary, .section-admin summary { cursor: pointer; font-weight: 600; }
+.admin-panel[open] summary { margin-bottom: .9rem; }
+.section-admin h3, .section-form h3 { font-size: 1rem; margin: 1.2rem 0 .6rem; }
+.section-admin h3:first-of-type { margin-top: .4rem; }
+.section-form .form-grid { margin-bottom: .5rem; }
+.icon-select { font-size: 1.2rem; padding: .35rem .5rem; flex: 0 0 auto !important; }
+.danger-zone { margin-top: 1rem; padding: .9rem 1rem; border: 1px solid var(--danger); border-radius: var(--radius); }
+.danger-zone p { margin: 0 0 .6rem; }
+.header-editor { border: 1px solid var(--border); border-radius: var(--radius); padding: .7rem; background: var(--bg); margin-bottom: .8rem; }
+.he-presets { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-bottom: .6rem; }
+.he-head, .he-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 130px 60px 84px; gap: .5rem; align-items: center; }
+.he-head { font-size: .75rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); padding: 0 .3rem .3rem; }
+.he-row { padding: .3rem; border-radius: 8px; background: var(--surface); margin-bottom: .3rem; border: 1px solid var(--border); }
+.he-row.is-off { opacity: .5; }
+.he-row.is-off .he-label { text-decoration: line-through; }
+.he-use, .he-list { display: flex; justify-content: center; }
+.he-use input, .he-list input { width: 1.15rem; height: 1.15rem; accent-color: var(--primary); }
+.he-label { width: 100%; }
+.he-kind { font-size: .85rem; }
+.he-move { display: flex; gap: .25rem; }
+.he-move .btn { padding: .2rem .5rem; }
+.he-add { margin-top: .3rem; }
+@media (max-width: 640px) {
+  .he-head { display: none; }
+  .he-row { grid-template-columns: 34px minmax(0, 1fr) 40px; grid-template-areas: "use label list" "kind kind move"; }
+  .he-use { grid-area: use; } .he-label { grid-area: label; } .he-list { grid-area: list; }
+  .he-kind { grid-area: kind; } .he-move { grid-area: move; justify-content: flex-end; }
+}

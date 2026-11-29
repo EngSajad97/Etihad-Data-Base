@@ -1,6 +1,8 @@
 {% extends "base.html" %}
+{% from "_headers.html" import header_editor, header_editor_script %}
 {% block title %}{{ section.name }} · {{ plant.name }}{% endblock %}
 {% block content %}
+{% set word = item_word(section) %}
 <nav class="crumbs"><a href="{{ url_for('index') }}">Plants</a> › <a href="{{ url_for('plant_page', plant_slug=plant.slug) }}">{{ plant.name }}</a> › <span>{{ section.name }}</span></nav>
 <div class="detail-head">
   <div>
@@ -11,47 +13,52 @@
   <div class="actions">
     <a class="btn" href="{{ url_for('excel_import', plant_slug=plant.slug, section_slug=section.slug) }}">📥 Import Excel</a>
     <a class="btn" href="{{ url_for('photos_import', section=section.id) }}">📷 Bulk photos</a>
-    <a class="btn btn-primary" href="{{ url_for('motor_new', section=section.id) }}">+ Add motor</a>
+    <a class="btn btn-primary" href="{{ url_for('motor_new', section=section.id) }}">+ Add {{ word|lower }}</a>
   </div>
   {% endif %}
 </div>
 
 <section class="stats">
-  <div class="stat"><span class="stat-value">{{ stats.motors }}</span><span class="stat-label">Motors</span></div>
-  <div class="stat"><span class="stat-value">{{ stats.areas }}</span><span class="stat-label">Areas</span></div>
-  <div class="stat"><span class="stat-value">{{ "{:,.0f}".format(stats.kw) }}</span><span class="stat-label">Total kW</span></div>
+  <div class="stat"><span class="stat-value">{{ stats['items'] }}</span><span class="stat-label">{{ word }}{{ '' if stats['items'] == 1 else 's' }}</span></div>
+  {% if 'areas' in stats %}<div class="stat"><span class="stat-value">{{ stats.areas }}</span><span class="stat-label">Areas</span></div>{% endif %}
+  {% if 'kw' in stats %}<div class="stat"><span class="stat-value">{{ "{:,.0f}".format(stats.kw) }}</span><span class="stat-label">Total kW</span></div>{% endif %}
   <div class="stat"><span class="stat-value">{{ stats.photos }}</span><span class="stat-label">Photos</span></div>
 </section>
 
 <form class="filters" method="get">
-  <input type="search" name="q" value="{{ args.get('q', '') }}"
-         placeholder="Search tag, type, serial, name plate…" autofocus>
-  <select name="area">
+  <input type="search" name="q" value="{{ args.get('q', '') }}" placeholder="Search {{ word|lower }}s…">
+  {% if has('area') %}
+  <select name="area" aria-label="Area">
     <option value="">All areas</option>
     {% for a in areas %}<option {% if args.get('area') == a %}selected{% endif %}>{{ a }}</option>{% endfor %}
   </select>
-  <select name="manufacturer">
+  {% endif %}
+  {% if has('manufacturer') %}
+  <select name="manufacturer" aria-label="Manufacturer">
     <option value="">All manufacturers</option>
     {% for m in manufacturers %}<option {% if args.get('manufacturer') == m %}selected{% endif %}>{{ m }}</option>{% endfor %}
   </select>
-  <input type="number" step="any" name="kw_min" value="{{ args.get('kw_min', '') }}" placeholder="Min kW">
-  <input type="number" step="any" name="kw_max" value="{{ args.get('kw_max', '') }}" placeholder="Max kW">
-  <select name="photos">
+  {% endif %}
+  {% if has('kw') %}
+  <input type="number" step="any" name="kw_min" value="{{ args.get('kw_min', '') }}" placeholder="Min kW" aria-label="Min kW">
+  <input type="number" step="any" name="kw_max" value="{{ args.get('kw_max', '') }}" placeholder="Max kW" aria-label="Max kW">
+  {% endif %}
+  <select name="photos" aria-label="Photos">
     <option value="">Photos: any</option>
     <option value="with" {% if args.get('photos') == 'with' %}selected{% endif %}>With photos</option>
     <option value="without" {% if args.get('photos') == 'without' %}selected{% endif %}>Without photos</option>
   </select>
-  <select name="sort">
-    <option value="">Sort: area</option>
-    <option value="tag" {% if args.get('sort') == 'tag' %}selected{% endif %}>Sort: tag</option>
-    <option value="kw" {% if args.get('sort') == 'kw' %}selected{% endif %}>Sort: kW (high first)</option>
+  <select name="sort" aria-label="Sort">
+    <option value="">Sort: {{ 'area' if has('area') else 'added' }}</option>
+    <option value="tag" {% if args.get('sort') == 'tag' %}selected{% endif %}>Sort: {{ fields[0].label }}</option>
+    {% if has('kw') %}<option value="kw" {% if args.get('sort') == 'kw' %}selected{% endif %}>Sort: kW (high first)</option>{% endif %}
   </select>
   <button class="btn btn-primary" type="submit">Search</button>
   <a class="btn" href="{{ section_url(section) }}">Clear</a>
 </form>
 
 <div class="results-bar">
-  <span>{{ motors|length }} result{{ '' if motors|length == 1 else 's' }}</span>
+  <span>{{ plural(items|length, 'result') }}</span>
   <a class="btn btn-small" href="{{ url_for('export', plant_slug=plant.slug, section_slug=section.slug, **args) }}">⬇ Export to Excel</a>
 </div>
 
@@ -59,50 +66,82 @@
 <table class="motors">
   <thead>
     <tr>
-      <th></th><th>Tag</th><th>Area</th><th class="num">kW</th><th class="num">Amps</th>
-      <th class="num">RPM</th><th>Cable</th><th>Manufacturer</th><th>Type</th><th>Level</th>
+      <th></th>
+      {% for f in list_fields %}<th class="{{ 'num' if f.kind == 'number' }}">{{ f.label }}</th>{% endfor %}
     </tr>
   </thead>
   <tbody>
-  {% for m in motors %}
+  {% for m in items %}
     <tr onclick="location.href='{{ url_for('motor_detail', motor_id=m.id) }}'">
       <td class="thumb-cell">
         {% if m.thumb %}<img class="thumb" src="{{ url_for('uploaded_file', filename=m.thumb) }}" alt="" loading="lazy">
         {% else %}<span class="thumb thumb-empty">📷</span>{% endif %}
       </td>
-      <td><a href="{{ url_for('motor_detail', motor_id=m.id) }}"><strong>{{ m.tag }}</strong></a></td>
-      <td><span class="chip">{{ m.area }}</span></td>
-      <td class="num">{{ '%g' % m.kw if m.kw is not none else '—' }}</td>
-      <td class="num">{{ '%g' % m.amps if m.amps is not none else '—' }}</td>
-      <td class="num">{{ m.rpm or '—' }}</td>
-      <td>{{ m.cable_size or '—' }}</td>
-      <td>{{ m.manufacturer or '—' }}</td>
-      <td class="type">{{ m.motor_type or '—' }}</td>
-      <td>{{ m.level or '—' }}</td>
+      {% for f in list_fields %}
+        {% set v = cell_value(m, f) %}
+        {% if f.key == 'tag' %}
+          <td><a href="{{ url_for('motor_detail', motor_id=m.id) }}"><strong>{{ m.tag }}</strong></a></td>
+        {% elif f.key == 'area' %}
+          <td>{% if v %}<span class="chip">{{ v }}</span>{% else %}—{% endif %}</td>
+        {% else %}
+          <td class="{{ 'num' if f.kind == 'number' }}{{ ' type' if f.key == 'motor_type' or f.kind == 'textarea' }}">{{ v if v is not none else '—' }}</td>
+        {% endif %}
+      {% endfor %}
     </tr>
   {% else %}
-    <tr><td colspan="10" class="empty">
-      {% if stats.motors == 0 %}This section is empty.{% if can_edit %} <a href="{{ url_for('excel_import', plant_slug=plant.slug, section_slug=section.slug) }}">Import an Excel file</a> or <a href="{{ url_for('motor_new', section=section.id) }}">add a motor</a>.{% endif %}
-      {% else %}No motors match your search.{% endif %}</td></tr>
+    <tr><td colspan="{{ list_fields|length + 1 }}" class="empty">
+      {% if stats['items'] == 0 %}This section is empty.{% if can_edit %} <a href="{{ url_for('excel_import', plant_slug=plant.slug, section_slug=section.slug) }}">Import an Excel file</a> or <a href="{{ url_for('motor_new', section=section.id) }}">add a {{ word|lower }}</a>.{% endif %}
+      {% else %}Nothing matches your search.{% endif %}</td></tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
 
 {% if can_edit %}
-<details class="card section-admin">
-  <summary>Section settings</summary>
-  <form class="inline-form" method="post" action="{{ url_for('section_rename', plant_slug=plant.slug, section_slug=section.slug) }}">
-    <input name="name" value="{{ section.name }}" required aria-label="Section name">
-    <input name="description" value="{{ section.description or '' }}" placeholder="Description (optional)" aria-label="Description">
+<details class="card section-admin" id="settings">
+  <summary>⚙ Section settings</summary>
+
+  <h3>Name</h3>
+  <form method="post" action="{{ url_for('section_rename', plant_slug=plant.slug, section_slug=section.slug) }}">
+    <div class="form-grid">
+      <label><span>Section name</span><input name="name" value="{{ section.name }}" required maxlength="80"></label>
+      <label><span>One item is called</span><input name="item_name" value="{{ word }}" maxlength="40" placeholder="e.g. Motor, Valve"></label>
+      <label><span>Plant</span>
+        <select name="plant_id">
+          {% for p in plants %}<option value="{{ p.id }}" {{ 'selected' if p.id == plant.id }}>{{ p.name }}</option>{% endfor %}
+        </select></label>
+      <label class="full"><span>Description (optional)</span><input name="description" value="{{ section.description or '' }}" maxlength="200"></label>
+    </div>
     <button class="btn" type="submit">Save</button>
   </form>
-  {% if stats.motors == 0 %}
+
+  <h3>Headers</h3>
+  <form method="post" action="{{ url_for('section_headers', plant_slug=plant.slug, section_slug=section.slug) }}">
+    {{ header_editor(header_rows) }}
+    <p class="muted small">Removing a header only hides it. Its values are kept and come back if you add the header again.</p>
+    <button class="btn" type="submit">Save headers</button>
+  </form>
+
+  <h3>Delete</h3>
+  {% if stats['items'] == 0 %}
   <form method="post" action="{{ url_for('section_delete', plant_slug=plant.slug, section_slug=section.slug) }}"
         onsubmit="return confirm('Delete section {{ section.name }}?')">
     <button class="btn btn-danger" type="submit">Delete section</button>
   </form>
-  {% else %}<p class="muted small">A section can only be deleted when it has no motors.</p>{% endif %}
+  {% elif is_admin %}
+  <form class="danger-zone" method="post" action="{{ url_for('section_delete', plant_slug=plant.slug, section_slug=section.slug) }}"
+        onsubmit="return confirm('Delete {{ section.name }} with all {{ stats['items'] }} items and their photos? This cannot be undone.')">
+    <p>This deletes the section with its {{ plural(stats['items'], word) }} and their photos.
+       Type <code>{{ section.name }}</code> to confirm.</p>
+    <div class="inline-form">
+      <input name="confirm_name" placeholder="{{ section.name }}" autocomplete="off" required aria-label="Type the section name">
+      <button class="btn btn-danger" type="submit">Delete section</button>
+    </div>
+  </form>
+  {% else %}
+  <p class="muted small">A section with {{ word|lower }}s in it can only be deleted by an admin.</p>
+  {% endif %}
 </details>
+{{ header_editor_script() }}
 {% endif %}
 {% endblock %}

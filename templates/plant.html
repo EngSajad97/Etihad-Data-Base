@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_headers.html" import header_editor, header_editor_script %}
 {% block title %}{{ plant.name }} · Etihad Equipment Database{% endblock %}
 {% block content %}
 <nav class="crumbs"><a href="{{ url_for('index') }}">Plants</a> › <span>{{ plant.name }}</span></nav>
@@ -11,24 +12,61 @@
     <span class="plant-icon" aria-hidden="true">⚙</span>
     <span class="plant-name">{{ s.name }}</span>
     {% if s.description %}<span class="muted small">{{ s.description }}</span>{% endif %}
-    <span class="plant-meta">{{ s.motors }} motor{{ '' if s.motors == 1 else 's' }} · {{ s.photos }} photo{{ '' if s.photos == 1 else 's' }}</span>
+    <span class="plant-meta">{{ plural(s.items, item_word(s)) }} · {{ plural(s.photos, 'photo') }}</span>
   </a>
   {% endfor %}
 </div>
 {% else %}
 <div class="card empty-state">
   <p><strong>No sections in {{ plant.name }} yet.</strong></p>
-  {% if can_edit %}<p class="muted">Add the first one below, e.g. “Motor Data”.</p>
+  {% if can_edit %}<p class="muted">Add the first one below.</p>
   {% else %}<p class="muted">Editors can add sections after logging in.</p>{% endif %}
 </div>
 {% endif %}
 
 {% if can_edit %}
-<form class="card inline-form add-section" method="post" action="{{ url_for('section_new', plant_slug=plant.slug) }}">
-  <strong>Add a section</strong>
-  <input name="name" placeholder="Section name, e.g. Motor Data" required aria-label="Section name">
-  <input name="description" placeholder="Description (optional)" aria-label="Description">
-  <button class="btn btn-primary" type="submit">+ Add section</button>
-</form>
+<details class="card admin-panel" {{ 'open' if not sections }}>
+  <summary>+ Add a section</summary>
+  <form method="post" action="{{ url_for('section_new', plant_slug=plant.slug) }}" class="section-form">
+    <div class="form-grid">
+      <label><span>Section name *</span><input name="name" required maxlength="80" placeholder="e.g. Motor Data, Valves, Pumps"></label>
+      <label><span>One item is called</span><input name="item_name" maxlength="40" placeholder="e.g. Motor, Valve, Pump" value="Item"></label>
+      <label class="full"><span>Description (optional)</span><input name="description" maxlength="200"></label>
+    </div>
+    <h3>Headers</h3>
+    {{ header_editor(header_rows) }}
+    <div class="actions"><button class="btn btn-primary" type="submit">+ Add section</button></div>
+  </form>
+</details>
 {% endif %}
+
+{% if is_admin %}
+<details class="card admin-panel">
+  <summary>⚙ Plant settings</summary>
+  <form class="inline-form" method="post" action="{{ url_for('plant_edit', plant_slug=plant.slug) }}">
+    <select name="icon" aria-label="Icon" class="icon-select">
+      {% for i in PLANT_ICONS %}<option {{ 'selected' if i == plant.icon }}>{{ i }}</option>{% endfor %}
+      {% if plant.icon not in PLANT_ICONS %}<option selected>{{ plant.icon }}</option>{% endif %}
+    </select>
+    <input name="name" value="{{ plant.name }}" required maxlength="80" aria-label="Plant name">
+    <label class="small muted">Position on home page
+      <select name="position">
+        {% for p in plants %}<option value="{{ loop.index }}" {{ 'selected' if p.id == plant.id }}>{{ loop.index }}</option>{% endfor %}
+      </select>
+    </label>
+    <button class="btn" type="submit">Save</button>
+  </form>
+  <form class="danger-zone" method="post" action="{{ url_for('plant_delete', plant_slug=plant.slug) }}"
+        onsubmit="return confirm('Delete {{ plant.name }} and everything in it? This cannot be undone.')">
+    <p><strong>Delete plant.</strong>
+      {% if sections %}This also deletes its {{ plural(sections|length, 'section') }} and {{ plural(total_items, 'item') }} with their photos.{% else %}It has no sections.{% endif %}
+      Type <code>{{ plant.name }}</code> to confirm.</p>
+    <div class="inline-form">
+      <input name="confirm_name" placeholder="{{ plant.name }}" autocomplete="off" required aria-label="Type the plant name">
+      <button class="btn btn-danger" type="submit">Delete plant</button>
+    </div>
+  </form>
+</details>
+{% endif %}
+{{ header_editor_script() if can_edit }}
 {% endblock %}

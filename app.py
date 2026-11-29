@@ -1,4 +1,8 @@
-"""Etihad equipment database: plants > sections > motors, with photos."""
+"""Etihad equipment database: plants > sections > items (with photos).
+
+Each section chooses its own headers (see fields.py), so a section can hold
+motors, valves, pumps or anything else.
+"""
 import io
 import json
 import os
@@ -8,38 +12,23 @@ import time
 import uuid
 import zipfile
 
-from flask import (Flask, abort, flash, redirect, render_template, request,
+from flask import (Flask, abort, flash, g, redirect, render_template, request,
                    send_file, send_from_directory, url_for)
 from openpyxl import Workbook
 from werkzeug.utils import secure_filename
 
 import accounts
-from accounts import describe_changes, editor_required, log_action
-from db import DB_PATH, close_db, default_section_id, get_db, init_db
-from import_excel import ExcelError, insert_rows, parse_workbook
+import fields as F
+from accounts import editor_required, is_admin, log_action
+from db import DB_PATH, close_db, find_default_section_id, get_db, init_db
 from images import (best_match, build_targets, is_image_name, remove_if_unused,
                     store_image)
+from import_excel import ExcelError, insert_rows, parse_workbook
 
 UPLOAD_DIR = os.environ.get("MOTOR_UPLOADS", os.path.join("instance", "uploads"))
 PENDING_DIR = os.path.join(UPLOAD_DIR, "_pending")
-
-FIELDS = [
-    # (column, label, type)
-    ("tag", "Motor tag", "text"),
-    ("area", "Area", "text"),
-    ("kw", "Power (kW)", "number"),
-    ("amps", "Current (A)", "number"),
-    ("rpm", "RPM", "number"),
-    ("cable_size", "Cable size", "text"),
-    ("manufacturer", "Manufacturer", "text"),
-    ("motor_type", "Motor type", "text"),
-    ("serial_number", "Serial number", "text"),
-    ("nameplate", "Name plate", "text"),
-    ("level", "Level / location", "text"),
-    ("qty", "Quantity", "number"),
-    ("notes", "Notes", "textarea"),
-]
-COLUMNS = [f[0] for f in FIELDS]
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+PLANT_ICONS = ["🏭", "🍬", "🌻", "🌾", "🛢️", "🚚", "⚓", "⚡", "💧", "🔥", "🧪", "📦", "🏗️", "⚙"]
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "change-me-in-production")
@@ -64,14 +53,51 @@ def setup():
             import_workbook("data/MOTOR_DATA_1.xlsx")
 
 
-def slugify(text):
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "section"
+# ---- helpers --------------------------------------------------------------
+
+def slugify(text, fallback="section"):
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or fallback
+
+
+def unique_slug(table, name, scope_sql="", scope_args=(), fallback="section"):
+    base = slug = slugify(name, fallback)
+    n = 2
+    while get_db().execute(f"SELECT 1 FROM {table} WHERE slug = ? {scope_sql}",
+                           (slug, *scope_args)).fetchone():
+        slug, n = f"{base}-{n}", n + 1
+    return slug
+
+
+def plural(n, word):
+    word = (word or "item").lower()
+    if n == 1:
+        return f"{n} {word}"
+    if word.endswith(("s", "x", "ch", "sh")):
+        return f"{n} {word}es"
+    if word.endswith("y") and word[-2:-1] not in "aeiou":
+        return f"{n} {word[:-1]}ies"
+    return f"{n} {word}s"
+
+
+def item_word(section):
+    return (section["item_name"] if "item_name" in section.keys() else None) or "Item"
+
+
+def section_fields(section_id):
+    cache = g.setdefault("fields", {})
+    if section_id not in cache:
+        cache[section_id] = F.get_fields(get_db(), section_id)
+    return cache[section_id]
+
+
+def has_field(fields, key):
+    return any(f["key"] == key for f in fields)
 
 
 def distinct(column, section_id):
     rows = get_db().execute(
         f"SELECT DISTINCT {column} FROM motors WHERE section_id = ? AND {column} IS NOT NULL "
-        f"ORDER BY {column}", (section_id,))
+        f"AND {column} != '' ORDER BY {column}", (section_id,))
     return [r[0] for r in rows]
 
 
@@ -84,8 +110,10 @@ def get_plant(plant_slug):
 
 def get_section(plant_slug, section_slug):
     plant = get_plant(plant_slug)
-    section = get_db().execute("SELECT * FROM sections WHERE plant_id = ? AND slug = ?",
-                               (plant["id"], section_slug)).fetchone()
+    section = get_db().execute(
+        "SELECT s.*, ? AS plant_slug, ? AS plant_name FROM sections s "
+        "WHERE s.plant_id = ? AND s.slug = ?",
+        (plant["slug"], plant["name"], plant["id"], section_slug)).fetchone()
     if section is None:
         abort(404)
     return plant, section
@@ -101,14 +129,8 @@ def section_by_id(section_id):
 
 
 def section_url(section, **args):
-    plant_slug = section["plant_slug"] if "plant_slug" in section.keys() else None
-    if plant_slug is None:
-        plant_slug = get_db().execute("SELECT slug FROM plants WHERE id = ?",
-                                      (section["plant_id"],)).fetchone()[0]
-    return url_for("section_page", plant_slug=plant_slug, section_slug=section["slug"], **args)
-
-
-app.jinja_env.globals["section_url"] = section_url
+    return url_for("section_page", plant_slug=section["plant_slug"],
+                   section_slug=section["slug"], **args)
 
 
 def get_motor(motor_id):
@@ -118,28 +140,39 @@ def get_motor(motor_id):
     return motor
 
 
-def search_motors(section_id, args):
+def cell_value(item, field):
+    return F.format_value(F.get_value(item, field["key"]), field["kind"])
+
+
+app.jinja_env.globals.update(section_url=section_url, plural=plural, item_word=item_word,
+                             cell_value=cell_value, KINDS=F.KINDS, PLANT_ICONS=PLANT_ICONS)
+
+SEARCH_COLUMNS = ["tag", "area", "cable_size", "manufacturer", "motor_type",
+                  "serial_number", "nameplate", "level", "notes", "extra"]
+
+
+def search_items(section_id, args):
+    fields = section_fields(section_id)
     sql = ["SELECT m.*, (SELECT filename FROM images i WHERE i.motor_id = m.id "
            "ORDER BY i.id LIMIT 1) AS thumb, (SELECT COUNT(*) FROM images i "
            "WHERE i.motor_id = m.id) AS image_count FROM motors m WHERE m.section_id = ?"]
     params = [section_id]
     q = args.get("q", "").strip()
     if q:
-        like = f"%{q}%"
-        sql.append("AND (m.tag LIKE ? OR m.motor_type LIKE ? OR m.serial_number LIKE ? "
-                   "OR m.nameplate LIKE ? OR m.notes LIKE ? OR m.manufacturer LIKE ?)")
-        params += [like] * 6
+        sql.append("AND (" + " OR ".join(f"m.{c} LIKE ?" for c in SEARCH_COLUMNS) + ")")
+        params += [f"%{q}%"] * len(SEARCH_COLUMNS)
     for col in ("area", "manufacturer"):
-        if args.get(col):
+        if args.get(col) and has_field(fields, col):
             sql.append(f"AND m.{col} = ?")
             params.append(args[col])
-    for key, op in (("kw_min", ">="), ("kw_max", "<=")):
-        try:
-            value = float(args.get(key, ""))
-        except ValueError:
-            continue
-        sql.append(f"AND m.kw {op} ?")
-        params.append(value)
+    if has_field(fields, "kw"):
+        for key, op in (("kw_min", ">="), ("kw_max", "<=")):
+            try:
+                value = float(args.get(key, ""))
+            except ValueError:
+                continue
+            sql.append(f"AND m.kw {op} ?")
+            params.append(value)
     if args.get("photos") == "with":
         sql.append("AND EXISTS (SELECT 1 FROM images i WHERE i.motor_id = m.id)")
     elif args.get("photos") == "without":
@@ -150,22 +183,20 @@ def search_motors(section_id, args):
     return get_db().execute(" ".join(sql), params).fetchall()
 
 
-def form_values(form):
-    values = {}
-    for col, _label, kind in FIELDS:
-        raw = form.get(col, "").strip()
-        if kind == "number":
-            try:
-                values[col] = float(raw) if raw else None
-                if col in ("rpm", "qty") and values[col] is not None:
-                    values[col] = int(values[col])
-            except ValueError:
-                raise ValueError(f"{col} must be a number")
-        else:
-            values[col] = raw or None
-    if not values["tag"] or not values["area"]:
-        raise ValueError("Motor tag and area are required")
-    return values
+def delete_items(where_sql, args):
+    """Delete items (and photos no longer used by anything). Returns item count."""
+    db = get_db()
+    ids = [r[0] for r in db.execute(f"SELECT id FROM motors WHERE {where_sql}", args)]
+    if not ids:
+        return 0
+    marks = ",".join("?" * len(ids))
+    files = {r[0] for r in db.execute(
+        f"SELECT filename FROM images WHERE motor_id IN ({marks})", ids)}
+    db.execute(f"DELETE FROM images WHERE motor_id IN ({marks})", ids)
+    db.execute(f"DELETE FROM motors WHERE id IN ({marks})", ids)
+    for filename in files:
+        remove_if_unused(db, filename, UPLOAD_DIR)
+    return len(ids)
 
 
 def save_images(motor_id, files, log=True):
@@ -189,27 +220,129 @@ def save_images(motor_id, files, log=True):
     return saved
 
 
+def header_editor_rows(fields=None):
+    """Rows for the header editor: the section's headers (or the defaults for a
+    new section), followed by the built-in headers it doesn't use."""
+    rows = []
+    if fields is None:
+        for key, label, kind in F.BUILTIN:
+            on = key in F.LIST_DEFAULT
+            rows.append({"key": key, "label": label, "kind": kind, "builtin": True,
+                         "use": on, "in_list": on})
+        return rows
+    used = set()
+    for f in fields:
+        rows.append({**f, "use": True})
+        used.add(f["key"])
+    for key, label, kind in F.BUILTIN:
+        if key not in used:
+            rows.append({"key": key, "label": label, "kind": kind, "builtin": True,
+                         "use": False, "in_list": True})
+    return rows
+
+
+def confirm_matches(expected):
+    typed = request.form.get("confirm_name", "").strip().casefold()
+    return typed == expected.strip().casefold()
+
+
+# ---- home & plants --------------------------------------------------------
+
 @app.route("/")
 def index():
     if request.args:  # old links like /?area=BOILER pointed at the motor list
-        return redirect(section_url(section_by_id(default_section_id()), **request.args))
+        sid = find_default_section_id()
+        if sid:
+            return redirect(section_url(section_by_id(sid), **request.args))
     plants = get_db().execute(
         "SELECT p.*, (SELECT COUNT(*) FROM sections s WHERE s.plant_id = p.id) AS sections, "
         "(SELECT COUNT(*) FROM motors m JOIN sections s ON s.id = m.section_id "
-        " WHERE s.plant_id = p.id) AS motors FROM plants p ORDER BY p.sort").fetchall()
+        " WHERE s.plant_id = p.id) AS items FROM plants p ORDER BY p.sort, p.id").fetchall()
     return render_template("home.html", plants=plants)
+
+
+@app.route("/plants", methods=["POST"])
+@accounts.admin_required
+def plant_new():
+    name = request.form.get("name", "").strip()
+    if not name:
+        flash("Please enter a plant name", "error")
+        return redirect(url_for("index"))
+    db = get_db()
+    slug = unique_slug("plants", name, fallback="plant")
+    sort = db.execute("SELECT COALESCE(MAX(sort), 0) + 1 FROM plants").fetchone()[0]
+    icon = request.form.get("icon") or "🏭"
+    db.execute("INSERT INTO plants (slug, name, icon, sort) VALUES (?, ?, ?, ?)",
+               (slug, name[:80], icon[:8], sort))
+    log_action("plant", f"Added plant {name}")
+    db.commit()
+    flash(f"Plant “{name}” added", "ok")
+    return redirect(url_for("plant_page", plant_slug=slug))
 
 
 @app.route("/plant/<plant_slug>")
 def plant_page(plant_slug):
     plant = get_plant(plant_slug)
     sections = get_db().execute(
-        "SELECT s.*, (SELECT COUNT(*) FROM motors m WHERE m.section_id = s.id) AS motors, "
+        "SELECT s.*, (SELECT COUNT(*) FROM motors m WHERE m.section_id = s.id) AS items, "
         "(SELECT COUNT(*) FROM images i JOIN motors m ON m.id = i.motor_id "
         " WHERE m.section_id = s.id) AS photos FROM sections s WHERE s.plant_id = ? "
         "ORDER BY s.name", (plant["id"],)).fetchall()
-    return render_template("plant.html", plant=plant, sections=sections)
+    total = sum(s["items"] for s in sections)
+    plants = get_db().execute("SELECT id, name FROM plants ORDER BY sort, id").fetchall()
+    return render_template("plant.html", plant=plant, sections=sections, total_items=total,
+                           header_rows=header_editor_rows(), plants=plants)
 
+
+@app.route("/plant/<plant_slug>/edit", methods=["POST"])
+@accounts.admin_required
+def plant_edit(plant_slug):
+    plant = get_plant(plant_slug)
+    name = request.form.get("name", "").strip() or plant["name"]
+    icon = (request.form.get("icon") or plant["icon"] or "🏭")[:8]
+    db = get_db()
+    try:
+        position = int(request.form.get("position", ""))
+    except ValueError:
+        position = None
+    db.execute("UPDATE plants SET name = ?, icon = ? WHERE id = ?", (name[:80], icon, plant["id"]))
+    if position is not None:  # move to a 1-based position on the home page
+        order = [r[0] for r in db.execute("SELECT id FROM plants ORDER BY sort, id")
+                 if r[0] != plant["id"]]
+        order.insert(max(0, min(position - 1, len(order))), plant["id"])
+        for sort, pid in enumerate(order):
+            db.execute("UPDATE plants SET sort = ? WHERE id = ?", (sort, pid))
+    if name != plant["name"]:
+        log_action("plant", f"Renamed plant {plant['name']} to {name}")
+    db.commit()
+    flash("Plant updated", "ok")
+    return redirect(url_for("plant_page", plant_slug=plant_slug))
+
+
+@app.route("/plant/<plant_slug>/delete", methods=["POST"])
+@accounts.admin_required
+def plant_delete(plant_slug):
+    plant = get_plant(plant_slug)
+    if not confirm_matches(plant["name"]):
+        flash(f"To delete, type the plant name exactly: {plant['name']}", "error")
+        return redirect(url_for("plant_page", plant_slug=plant_slug))
+    db = get_db()
+    n_items = delete_items("section_id IN (SELECT id FROM sections WHERE plant_id = ?)",
+                           (plant["id"],))
+    n_sections = db.execute("SELECT COUNT(*) FROM sections WHERE plant_id = ?",
+                            (plant["id"],)).fetchone()[0]
+    db.execute("DELETE FROM section_fields WHERE section_id IN "
+               "(SELECT id FROM sections WHERE plant_id = ?)", (plant["id"],))
+    db.execute("DELETE FROM sections WHERE plant_id = ?", (plant["id"],))
+    db.execute("DELETE FROM plants WHERE id = ?", (plant["id"],))
+    log_action("plant", f"Deleted plant {plant['name']} with {n_sections} section(s) "
+               f"and {n_items} item(s)")
+    db.commit()
+    flash(f"Plant “{plant['name']}” deleted", "ok")
+    return redirect(url_for("index"))
+
+
+# ---- sections -------------------------------------------------------------
 
 @app.route("/plant/<plant_slug>/sections", methods=["POST"])
 @editor_required
@@ -220,15 +353,16 @@ def section_new(plant_slug):
         flash("Please enter a section name", "error")
         return redirect(url_for("plant_page", plant_slug=plant_slug))
     db = get_db()
-    base = slug = slugify(name)
-    n = 2
-    while db.execute("SELECT 1 FROM sections WHERE plant_id = ? AND slug = ?",
-                     (plant["id"], slug)).fetchone():
-        slug = f"{base}-{n}"
-        n += 1
-    cur = db.execute("INSERT INTO sections (plant_id, slug, name, description) VALUES (?, ?, ?, ?)",
-                     (plant["id"], slug, name, request.form.get("description", "").strip() or None))
-    log_action("section", f"Added section {name} to {plant['name']}", section_id=cur.lastrowid)
+    slug = unique_slug("sections", name, "AND plant_id = ?", (plant["id"],))
+    item_name = request.form.get("item_name", "").strip()[:40] or "Item"
+    cur = db.execute(
+        "INSERT INTO sections (plant_id, slug, name, description, item_name) VALUES (?, ?, ?, ?, ?)",
+        (plant["id"], slug, name[:80], request.form.get("description", "").strip() or None,
+         item_name))
+    saved = F.save_fields(db, cur.lastrowid, F.specs_from_form(request.form))
+    log_action("section", f"Added section {name} to {plant['name']} "
+               f"({len(saved)} headers: {', '.join(s[1] for s in saved)})",
+               section_id=cur.lastrowid)
     db.commit()
     flash(f"Section “{name}” added", "ok")
     return redirect(url_for("section_page", plant_slug=plant_slug, section_slug=slug))
@@ -238,29 +372,69 @@ def section_new(plant_slug):
 @editor_required
 def section_rename(plant_slug, section_slug):
     _plant, section = get_section(plant_slug, section_slug)
-    name = request.form.get("name", "").strip()
-    if name:
-        db = get_db()
-        db.execute("UPDATE sections SET name = ?, description = ? WHERE id = ?",
-                   (name, request.form.get("description", "").strip() or None, section["id"]))
-        if name != section["name"]:
-            log_action("section", f"Renamed section {section['name']} to {name}",
-                       section_id=section["id"])
-        db.commit()
-        flash("Section updated", "ok")
+    name = request.form.get("name", "").strip() or section["name"]
+    item_name = request.form.get("item_name", "").strip()[:40] or item_word(section)
+    db = get_db()
+    db.execute("UPDATE sections SET name = ?, description = ?, item_name = ? WHERE id = ?",
+               (name[:80], request.form.get("description", "").strip() or None, item_name,
+                section["id"]))
+    try:
+        new_plant = int(request.form.get("plant_id", ""))
+    except ValueError:
+        new_plant = section["plant_id"]
+    target = db.execute("SELECT * FROM plants WHERE id = ?", (new_plant,)).fetchone()
+    slug = section["slug"]
+    if target and target["id"] != section["plant_id"]:
+        slug = unique_slug("sections", section["slug"], "AND plant_id = ?", (target["id"],))
+        db.execute("UPDATE sections SET plant_id = ?, slug = ? WHERE id = ?",
+                   (target["id"], slug, section["id"]))
+        log_action("section", f"Moved section {name} from {_plant['name']} to {target['name']}",
+                   section_id=section["id"])
+        plant_slug = target["slug"]
+    if name != section["name"]:
+        log_action("section", f"Renamed section {section['name']} to {name}",
+                   section_id=section["id"])
+    db.commit()
+    flash("Section updated", "ok")
+    return redirect(url_for("section_page", plant_slug=plant_slug, section_slug=slug))
+
+
+@app.route("/plant/<plant_slug>/<section_slug>/headers", methods=["POST"])
+@editor_required
+def section_headers(plant_slug, section_slug):
+    _plant, section = get_section(plant_slug, section_slug)
+    db = get_db()
+    before = [f["label"] for f in section_fields(section["id"])]
+    saved = F.save_fields(db, section["id"], F.specs_from_form(request.form))
+    after = [s[1] for s in saved]
+    if before != after:
+        log_action("section", f"Changed headers of {section['name']}",
+                   section_id=section["id"], details=[["Headers", ", ".join(before), ", ".join(after)]])
+    db.commit()
+    flash("Headers saved", "ok")
     return redirect(url_for("section_page", plant_slug=plant_slug, section_slug=section_slug))
 
 
 @app.route("/plant/<plant_slug>/<section_slug>/delete", methods=["POST"])
 @editor_required
 def section_delete(plant_slug, section_slug):
-    _plant, section = get_section(plant_slug, section_slug)
+    plant, section = get_section(plant_slug, section_slug)
     db = get_db()
-    if db.execute("SELECT 1 FROM motors WHERE section_id = ? LIMIT 1", (section["id"],)).fetchone():
-        flash("Only empty sections can be deleted. Delete or move its motors first.", "error")
-        return redirect(url_for("section_page", plant_slug=plant_slug, section_slug=section_slug))
+    count = db.execute("SELECT COUNT(*) FROM motors WHERE section_id = ?",
+                       (section["id"],)).fetchone()[0]
+    back = url_for("section_page", plant_slug=plant_slug, section_slug=section_slug)
+    if count:
+        if not is_admin():
+            flash("Only an admin can delete a section that still has items.", "error")
+            return redirect(back)
+        if not confirm_matches(section["name"]):
+            flash(f"To delete, type the section name exactly: {section['name']}", "error")
+            return redirect(back)
+        delete_items("section_id = ?", (section["id"],))
+    db.execute("DELETE FROM section_fields WHERE section_id = ?", (section["id"],))
     db.execute("DELETE FROM sections WHERE id = ?", (section["id"],))
-    log_action("section", f"Deleted section {section['name']} from {_plant['name']}")
+    log_action("section", f"Deleted section {section['name']} from {plant['name']}"
+               + (f" with {plural(count, item_word(section))}" if count else ""))
     db.commit()
     flash(f"Section “{section['name']}” deleted", "ok")
     return redirect(url_for("plant_page", plant_slug=plant_slug))
@@ -270,30 +444,48 @@ def section_delete(plant_slug, section_slug):
 def section_page(plant_slug, section_slug):
     plant, section = get_section(plant_slug, section_slug)
     sid = section["id"]
-    motors = search_motors(sid, request.args)
+    fields = section_fields(sid)
+    items = search_items(sid, request.args)
     db = get_db()
     stats = {
-        "motors": db.execute("SELECT COUNT(*) FROM motors WHERE section_id = ?", (sid,)).fetchone()[0],
-        "areas": db.execute("SELECT COUNT(DISTINCT area) FROM motors WHERE section_id = ?", (sid,)).fetchone()[0],
+        "items": db.execute("SELECT COUNT(*) FROM motors WHERE section_id = ?", (sid,)).fetchone()[0],
         "photos": db.execute("SELECT COUNT(*) FROM images i JOIN motors m ON m.id = i.motor_id "
                              "WHERE m.section_id = ?", (sid,)).fetchone()[0],
-        "kw": db.execute("SELECT COALESCE(SUM(kw), 0) FROM motors WHERE section_id = ?", (sid,)).fetchone()[0],
     }
-    return render_template("section.html", plant=plant, section=section, motors=motors,
-                           stats=stats, areas=distinct("area", sid),
-                           manufacturers=distinct("manufacturer", sid), args=request.args)
+    if has_field(fields, "area"):
+        stats["areas"] = db.execute("SELECT COUNT(DISTINCT area) FROM motors WHERE section_id = ? "
+                                    "AND area != ''", (sid,)).fetchone()[0]
+    if has_field(fields, "kw"):
+        stats["kw"] = db.execute("SELECT COALESCE(SUM(kw), 0) FROM motors WHERE section_id = ?",
+                                 (sid,)).fetchone()[0]
+    plants = db.execute("SELECT id, name FROM plants ORDER BY sort, id").fetchall()
+    return render_template(
+        "section.html", plant=plant, section=section, items=items, stats=stats,
+        fields=fields, list_fields=[f for f in fields if f["in_list"]],
+        has=lambda key: has_field(fields, key),
+        areas=distinct("area", sid) if has_field(fields, "area") else [],
+        manufacturers=distinct("manufacturer", sid) if has_field(fields, "manufacturer") else [],
+        args=request.args, header_rows=header_editor_rows(fields), plants=plants)
 
+
+# ---- items ----------------------------------------------------------------
 
 @app.route("/motor/<int:motor_id>")
 def motor_detail(motor_id):
     motor = get_motor(motor_id)
-    images = get_db().execute("SELECT * FROM images WHERE motor_id = ? ORDER BY id",
-                              (motor_id,)).fetchall()
-    changes = get_db().execute(
-        "SELECT * FROM history WHERE motor_id = ? ORDER BY id DESC LIMIT 10",
-        (motor_id,)).fetchall()
-    return render_template("motor.html", motor=motor, images=images, fields=FIELDS,
+    db = get_db()
+    images = db.execute("SELECT * FROM images WHERE motor_id = ? ORDER BY id", (motor_id,)).fetchall()
+    changes = db.execute("SELECT * FROM history WHERE motor_id = ? ORDER BY id DESC LIMIT 10",
+                         (motor_id,)).fetchall()
+    return render_template("motor.html", motor=motor, images=images,
+                           fields=section_fields(motor["section_id"]),
                            section=section_by_id(motor["section_id"]), changes=changes)
+
+
+def _form_context(section):
+    sid = section["id"]
+    return {"fields": section_fields(sid), "section": section,
+            "areas": distinct("area", sid), "manufacturers": distinct("manufacturer", sid)}
 
 
 @app.route("/motor/new", methods=["GET", "POST"])
@@ -303,28 +495,39 @@ def motor_new():
         section = section_by_id(int(request.values.get("section", "")))
     except ValueError:
         abort(400)
-    motor = {"area": request.args.get("area")}
+    fields = section_fields(section["id"])
+    values = {"area": request.args.get("area")}
     if request.method == "POST":
         try:
-            values = form_values(request.form)
+            columns, extra = F.parse_form(request.form, fields)
         except ValueError as e:
             flash(str(e), "error")
-            motor = request.form
+            values = request.form
         else:
             db = get_db()
+            columns.setdefault("area", "")
+            columns["area"] = columns["area"] or ""
+            cols = list(columns)
             cur = db.execute(
-                f"INSERT INTO motors (section_id, {', '.join(COLUMNS)}) "
-                f"VALUES (?, {', '.join('?' * len(COLUMNS))})",
-                [section["id"]] + [values[c] for c in COLUMNS])
-            log_action("motor", f"Added motor {values['tag']}", motor_id=cur.lastrowid,
-                       section_id=section["id"])
+                f"INSERT INTO motors (section_id, {', '.join(cols)}, extra) "
+                f"VALUES (?, {', '.join('?' * len(cols))}, ?)",
+                [section["id"]] + [columns[c] for c in cols] + [F.merged_extra(None, extra)])
+            log_action("motor", f"Added {item_word(section).lower()} {columns['tag']}",
+                       motor_id=cur.lastrowid, section_id=section["id"])
             db.commit()
             save_images(cur.lastrowid, request.files.getlist("images"), log=False)
-            flash(f"Motor {values['tag']} added", "ok")
+            flash(f"{item_word(section)} {columns['tag']} added", "ok")
             return redirect(url_for("motor_detail", motor_id=cur.lastrowid))
-    return render_template("form.html", motor=motor, fields=FIELDS, section=section,
-                           areas=distinct("area", section["id"]),
-                           manufacturers=distinct("manufacturer", section["id"]), is_new=True)
+    return render_template("form.html", values=values, is_new=True, get=_getter(values),
+                           **_form_context(section))
+
+
+def _getter(source):
+    """Value lookup for the form: a stored item, a dict, or the submitted form."""
+    if hasattr(source, "keys") and "extra" in source.keys():
+        extra = F.extra_of(source)
+        return lambda key: F.get_value(source, key, extra)
+    return lambda key: source.get(key) if hasattr(source, "get") else None
 
 
 @app.route("/motor/<int:motor_id>/edit", methods=["GET", "POST"])
@@ -332,47 +535,51 @@ def motor_new():
 def motor_edit(motor_id):
     motor = get_motor(motor_id)
     section = section_by_id(motor["section_id"])
+    fields = section_fields(section["id"])
+    source = motor
     if request.method == "POST":
         try:
-            values = form_values(request.form)
+            columns, extra = F.parse_form(request.form, fields)
         except ValueError as e:
             flash(str(e), "error")
-            motor = request.form
+            source = request.form
         else:
             db = get_db()
+            if "area" in columns:
+                columns["area"] = columns["area"] or ""
+            changes = F.diff(motor, columns, extra, fields)
+            cols = list(columns)
             db.execute(
-                f"UPDATE motors SET {', '.join(c + ' = ?' for c in COLUMNS)}, "
+                f"UPDATE motors SET {', '.join(c + ' = ?' for c in cols)}, extra = ?, "
                 "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                [values[c] for c in COLUMNS] + [motor_id])
-            changes = describe_changes(motor, values, [(c, label) for c, label, _k in FIELDS])
+                [columns[c] for c in cols] + [F.merged_extra(motor, extra), motor_id])
             if changes:
-                log_action("motor", f"Edited motor {values['tag']}: "
+                log_action("motor", f"Edited {item_word(section).lower()} {columns['tag']}: "
                            + ", ".join(ch[0] for ch in changes),
                            motor_id=motor_id, section_id=section["id"], details=changes)
             db.commit()
             flash("Changes saved" if changes else "No changes", "ok")
             return redirect(url_for("motor_detail", motor_id=motor_id))
-    return render_template("form.html", motor=motor, motor_id=motor_id, fields=FIELDS,
-                           section=section, areas=distinct("area", section["id"]),
-                           manufacturers=distinct("manufacturer", section["id"]), is_new=False)
+    return render_template("form.html", values=source, motor=motor, motor_id=motor_id,
+                           is_new=False, get=_getter(source), **_form_context(section))
 
 
 @app.route("/motor/<int:motor_id>/delete", methods=["POST"])
 @editor_required
 def motor_delete(motor_id):
     motor = get_motor(motor_id)
-    db = get_db()
-    files = [r["filename"] for r in
-             db.execute("SELECT filename FROM images WHERE motor_id = ?", (motor_id,))]
-    db.execute("DELETE FROM motors WHERE id = ?", (motor_id,))
-    for filename in files:
-        remove_if_unused(db, filename, UPLOAD_DIR)
-    log_action("motor", f"Deleted motor {motor['tag']} ({motor['area']})",
-               section_id=motor["section_id"],
-               details=[[label, motor[c], None] for c, label, _k in FIELDS if motor[c] not in (None, "")])
-    db.commit()
-    flash(f"Motor {motor['tag']} deleted", "ok")
-    return redirect(section_url(section_by_id(motor["section_id"])))
+    section = section_by_id(motor["section_id"])
+    fields = section_fields(section["id"])
+    extra = F.extra_of(motor)
+    details = [[f["label"], F.get_value(motor, f["key"], extra), None] for f in fields
+               if F.get_value(motor, f["key"], extra) not in (None, "")]
+    delete_items("id = ?", (motor_id,))
+    log_action("motor", f"Deleted {item_word(section).lower()} {motor['tag']}"
+               + (f" ({motor['area']})" if motor["area"] else ""),
+               section_id=section["id"], details=details)
+    get_db().commit()
+    flash(f"{item_word(section)} {motor['tag']} deleted", "ok")
+    return redirect(section_url(section))
 
 
 @app.route("/motor/<int:motor_id>/images", methods=["POST"])
@@ -407,27 +614,88 @@ def uploaded_file(filename):
     return send_from_directory(os.path.abspath(UPLOAD_DIR), filename)
 
 
-@app.route("/plant/<plant_slug>/<section_slug>/export.xlsx")
-def export(plant_slug, section_slug):
-    plant, section = get_section(plant_slug, section_slug)
-    motors = search_motors(section["id"], request.args)
-    wb = Workbook()
-    wb.remove(wb.active)
-    sheets = {}
-    for m in motors:
-        ws = sheets.get(m["area"])
-        if ws is None:
-            ws = wb.create_sheet(m["area"][:31])
-            ws.append([label for _c, label, _k in FIELDS] + ["Photos"])
-            sheets[m["area"]] = ws
-        ws.append([m[c] for c in COLUMNS] + [m["image_count"]])
-    if not sheets:
-        wb.create_sheet("Motors").append([label for _c, label, _k in FIELDS])
+# ---- Excel export / template ---------------------------------------------
+
+def _style_header(ws, n):
+    from openpyxl.styles import Font, PatternFill
+    for cell in ws[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="A8803A")
+    for i in range(n):
+        ws.column_dimensions[ws.cell(row=1, column=i + 1).column_letter].width = 18
+    ws.freeze_panes = "A2"
+
+
+def _send_workbook(wb, name):
     buf = io.BytesIO()
     wb.save(buf)
     buf.seek(0)
-    return send_file(buf, as_attachment=True, download_name=f"{plant['slug']}_{section['slug']}.xlsx",
-                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    return send_file(buf, as_attachment=True, download_name=name, mimetype=XLSX)
+
+
+@app.route("/plant/<plant_slug>/<section_slug>/export.xlsx")
+def export(plant_slug, section_slug):
+    plant, section = get_section(plant_slug, section_slug)
+    fields = section_fields(section["id"])
+    by_area = has_field(fields, "area")
+    sheet_fields = [f for f in fields if not (by_area and f["key"] == "area")]
+    header = [f["label"] for f in sheet_fields] + ["Photos"]
+    wb = Workbook()
+    wb.remove(wb.active)
+    sheets = {}
+    for item in search_items(section["id"], request.args):
+        name = (item["area"] if by_area and item["area"] else section["name"])[:31]
+        ws = sheets.get(name)
+        if ws is None:
+            ws = sheets[name] = wb.create_sheet(re.sub(r"[\[\]:*?/\\]", "-", name))
+            ws.append(header)
+            _style_header(ws, len(header))
+        extra = F.extra_of(item)
+        ws.append([F.get_value(item, f["key"], extra) for f in sheet_fields] + [item["image_count"]])
+    if not sheets:
+        ws = wb.create_sheet(section["name"][:31])
+        ws.append(header)
+        _style_header(ws, len(header))
+    return _send_workbook(wb, f"{plant['slug']}_{section['slug']}.xlsx")
+
+
+@app.route("/plant/<plant_slug>/<section_slug>/template.xlsx")
+def section_template(plant_slug, section_slug):
+    plant, section = get_section(plant_slug, section_slug)
+    fields = section_fields(section["id"])
+    by_area = has_field(fields, "area")
+    sheet_fields = [f for f in fields if not (by_area and f["key"] == "area")]
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "AREA NAME" if by_area else section["name"][:31]
+    ws.append([f["label"] for f in sheet_fields])
+    _style_header(ws, len(sheet_fields))
+    help_ws = wb.create_sheet("HOW TO USE")
+    tag = sheet_fields[0]["label"]
+    lines = [f"Template for {plant['name']} › {section['name']}.",
+             "Row 1 holds the column headers; keep their names. Fill one row per "
+             f"{item_word(section).lower()}.",
+             f"Only “{tag}” is required. Leave other cells empty if unknown."]
+    if by_area:
+        lines.insert(1, "One sheet per area: rename “AREA NAME” to the area (e.g. BOILER) "
+                        "and copy the sheet for more areas.")
+    lines.append("Upload it on the section page: Import Excel. This HOW TO USE sheet is ignored.")
+    for line in lines:
+        help_ws.append([line])
+    help_ws.column_dimensions["A"].width = 100
+    return _send_workbook(wb, f"{section['slug']}_template.xlsx")
+
+
+@app.route("/excel-template.xlsx")
+def excel_template():
+    """Older link: a template with the motor headers."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "AREA NAME"
+    header = [label for key, label, _k in F.BUILTIN if key != "area"]
+    ws.append(header)
+    _style_header(ws, len(header))
+    return _send_workbook(wb, "motor_template.xlsx")
 
 
 # ---- bulk photo import ----------------------------------------------------
@@ -451,7 +719,7 @@ def _clean_old_batches(max_age=24 * 3600):
             shutil.rmtree(path, ignore_errors=True)
 
 
-def _section_motors(section_id):
+def _section_items(section_id):
     return get_db().execute(
         "SELECT id, tag, area, nameplate FROM motors WHERE section_id = ? ORDER BY area, tag",
         (section_id,)).fetchall()
@@ -461,7 +729,7 @@ def _read_manifest(bdir):
     with open(os.path.join(bdir, "manifest.json")) as fh:
         data = json.load(fh)
     if isinstance(data, list):  # batches started before sections existed
-        data = {"section_id": default_section_id(), "entries": data}
+        data = {"section_id": find_default_section_id(), "entries": data}
     return data
 
 
@@ -471,7 +739,7 @@ def photos_import():
     try:
         section = section_by_id(int(request.values.get("section", "")))
     except ValueError:
-        section = section_by_id(default_section_id())
+        abort(400)
     if request.method == "GET":
         return render_template("photos_import.html", step="upload", section=section)
 
@@ -521,8 +789,10 @@ def photos_review(batch):
     bdir = _batch_dir(batch)
     manifest = _read_manifest(bdir)
     entries = manifest["entries"]
+    if not manifest.get("section_id"):
+        abort(404)
     section = section_by_id(manifest["section_id"])
-    motors = _section_motors(section["id"])
+    items = _section_items(section["id"])
 
     if request.method == "POST":
         db = get_db()
@@ -530,7 +800,7 @@ def photos_review(batch):
         for m in db.execute("SELECT id, nameplate FROM motors WHERE nameplate IS NOT NULL "
                             "AND section_id = ?", (section["id"],)):
             plates.setdefault(m["nameplate"], []).append(m["id"])
-        valid_ids = {m["id"] for m in motors}
+        valid_ids = {m["id"] for m in items}
         attached_photos = attached_links = 0
         for i, e in enumerate(entries):
             target = request.form.get(f"target_{i}", "")
@@ -547,17 +817,18 @@ def photos_review(batch):
                            (mid, e["file"], secure_filename(e["original"])))
             attached_photos += 1
             attached_links += len(ids)
+        word = item_word(section)
         if attached_photos:
             log_action("import", f"Bulk photo import: {attached_photos} photo(s) onto "
-                       f"{attached_links} motor(s)", section_id=section["id"])
+                       f"{plural(attached_links, word)}", section_id=section["id"])
         db.commit()
         shutil.rmtree(bdir, ignore_errors=True)
         left = len(entries) - attached_photos
-        flash(f"Imported {attached_photos} photo(s) onto {attached_links} motor(s)"
+        flash(f"Imported {attached_photos} photo(s) onto {plural(attached_links, word)}"
               + (f"; {left} skipped" if left else ""), "ok")
         return redirect(section_url(section, photos="with"))
 
-    targets = build_targets(motors)
+    targets = build_targets(items)
     rows = []
     for i, e in enumerate(entries):
         match, confidence = best_match(e["original"], targets)
@@ -577,56 +848,21 @@ def photos_review(batch):
 @editor_required
 def photos_cancel(batch):
     bdir = _batch_dir(batch)
-    section = section_by_id(_read_manifest(bdir)["section_id"])
+    sid = _read_manifest(bdir).get("section_id")
     shutil.rmtree(bdir, ignore_errors=True)
     flash("Import cancelled", "ok")
-    return redirect(section_url(section))
+    return redirect(section_url(section_by_id(sid)) if sid else url_for("index"))
 
 
 # ---- Excel import ---------------------------------------------------------
 
-EXCEL_TEMPLATE_HEADERS = ["MOTOR", "KW", "MOTOR AMPS", "CABLE SIZE", "RPM",
-                          "MANUFACTURER COMPANY", "MOTOR TYPE", "MOTOR SERIAL NUMBER",
-                          "MOTOR NAME PLATE", "LEVEL", "QTY", "NOTES"]
-
-
-@app.route("/excel-template.xlsx")
-def excel_template():
-    from openpyxl.styles import Font, PatternFill
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "AREA NAME"
-    ws.append(EXCEL_TEMPLATE_HEADERS)
-    ws.append(["M10A", "45KW", "81A", "3 x 50 + G25", 1482, "SEW-EURODRIVE",
-               "DRN225M4/EF/RS/TF", "", "M10A", 40, 1, "Example row: replace or delete"])
-    for cell in ws[1]:
-        cell.font = Font(bold=True, color="FFFFFF")
-        cell.fill = PatternFill("solid", fgColor="A8803A")
-    for col, width in zip("ABCDEFGHIJKL", (16, 9, 12, 16, 8, 24, 30, 22, 20, 10, 6, 30)):
-        ws.column_dimensions[col].width = width
-    ws.freeze_panes = "A2"
-    help_ws = wb.create_sheet("HOW TO USE")
-    for line in ["One sheet per area: name each sheet after the area (e.g. BOILER, DRYER).",
-                 "Row 1 holds the column headers. Only MOTOR (the tag) is required.",
-                 "Values like 45KW or 81A are fine; units are removed automatically.",
-                 "Delete this HOW TO USE sheet or leave it; it has no MOTOR column so it is ignored.",
-                 "Upload in the website: open a section, click Import Excel."]:
-        help_ws.append([line])
-    help_ws.column_dimensions["A"].width = 100
-    buf = io.BytesIO()
-    wb.save(buf)
-    buf.seek(0)
-    return send_file(buf, as_attachment=True, download_name="motor_template.xlsx",
-                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-
-
 @app.route("/plant/<plant_slug>/<section_slug>/import-excel", methods=["GET", "POST"])
 @editor_required
 def excel_import(plant_slug, section_slug):
-    _plant, section_row = get_section(plant_slug, section_slug)
-    section = section_by_id(section_row["id"])
+    _plant, section = get_section(plant_slug, section_slug)
+    fields = section_fields(section["id"])
     if request.method == "GET":
-        return render_template("excel_import.html", step="upload", section=section)
+        return render_template("excel_import.html", step="upload", section=section, fields=fields)
 
     f = request.files.get("file")
     if not f or not f.filename:
@@ -637,13 +873,13 @@ def excel_import(plant_slug, section_slug):
               "and “Save As” .xlsx first.", "error")
         return redirect(request.path)
     try:
-        sheets = parse_workbook(io.BytesIO(f.read()))
+        sheets = parse_workbook(io.BytesIO(f.read()), fields)
     except ExcelError as e:
         flash(str(e), "error")
         return redirect(request.path)
     if not any(sh["rows"] for sh in sheets):
-        flash("No motors found. Each sheet needs a header row with a MOTOR (tag) column.",
-              "error")
+        flash(f"Nothing found. Each sheet needs a header row with a “{fields[0]['label']}” "
+              "column.", "error")
         return redirect(request.path)
 
     _clean_old_batches()
@@ -652,7 +888,7 @@ def excel_import(plant_slug, section_slug):
     os.makedirs(bdir)
     with open(os.path.join(bdir, "excel.json"), "w") as fh:
         json.dump({"section_id": section["id"], "filename": secure_filename(f.filename),
-                   "sheets": sheets}, fh)
+                   "sheets": sheets}, fh, default=str)
     return redirect(url_for("excel_review", batch=batch))
 
 
@@ -670,6 +906,7 @@ def _read_excel_batch(batch):
 def excel_review(batch):
     bdir, data = _read_excel_batch(batch)
     section = section_by_id(data["section_id"])
+    fields = section_fields(section["id"])
     sheets = data["sheets"]
     db = get_db()
 
@@ -696,19 +933,25 @@ def excel_review(batch):
         flash("Excel import finished: " + ", ".join(parts), "ok")
         return redirect(section_url(section))
 
-    existing = {(m["tag"].upper(), m["area"].upper()) for m in
+    existing = {(m["tag"].upper(), (m["area"] or "").upper()) for m in
                 db.execute("SELECT tag, area FROM motors WHERE section_id = ?", (section["id"],))}
+    preview_fields = [f for f in fields if f["in_list"]][:9]
     summary = []
     for i, sh in enumerate(sheets):
-        already = sum(1 for r in sh["rows"] if (r["tag"].upper(), r["area"].upper()) in existing)
+        already = sum(1 for r in sh["rows"]
+                      if (r["tag"].upper(), (r.get("area") or "").upper()) in existing)
+        sample = [[F.format_value(r["extra"].get(f["key"]) if not f["builtin"] else r.get(f["key"]),
+                                  f["kind"]) for f in preview_fields] for r in sh["rows"][:5]]
+        found = [f["label"] for f in fields if f["key"] in sh["columns"]]
         summary.append({
             "i": i, "name": sh["name"], "count": len(sh["rows"]), "existing": already,
             "new": len(sh["rows"]) - already, "duplicate_of": sh["duplicate_of"],
-            "problem": sh["problem"], "columns": sh["columns"], "sample": sh["rows"][:5],
+            "problem": sh["problem"], "found": found, "sample": sample,
             "checked": bool(sh["rows"]) and not sh["duplicate_of"],
         })
     return render_template("excel_import.html", step="review", section=section, batch=batch,
-                           filename=data["filename"], sheets=summary,
+                           filename=data["filename"], sheets=summary, fields=fields,
+                           preview_fields=preview_fields,
                            total_existing=sum(s["existing"] for s in summary if s["checked"]))
 
 
