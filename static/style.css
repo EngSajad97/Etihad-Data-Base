@@ -279,3 +279,16 @@ h2.sub { font-size: 1rem; margin: 1rem 0 .5rem; }
 .row-actions { display: flex; gap: .4rem; justify-content: flex-end; flex-wrap: wrap; }
 .compare { max-width: 520px; margin: .8rem 0; }
 .compare tr.is-diff td { font-weight: 700; }
+
+/* bulk selection */
+.motors .pick { width: 38px; padding-right: 0 !important; cursor: default; }
+.motors .pick input { width: 1.1rem; height: 1.1rem; accent-color: var(--primary); cursor: pointer; }
+.motors tr.is-picked { background: var(--accent-bg); }
+.bulk-bar {
+  position: sticky; bottom: .8rem; z-index: 15; margin-top: .6rem;
+  display: flex; flex-wrap: wrap; align-items: center; gap: .6rem;
+  padding: .6rem .9rem; border-radius: var(--radius); border: 1px solid var(--primary);
+  background: var(--surface); box-shadow: 0 6px 20px rgba(0,0,0,.15);
+}
+.bulk-bar[hidden] { display: none; }
+.bulk-count { font-weight: 600; margin-right: auto; }

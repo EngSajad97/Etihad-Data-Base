@@ -22,7 +22,7 @@ AUTO_KEEP = 14            # automatic daily snapshots kept
 OTHER_KEEP = 20           # manual / before-restore snapshots kept
 TRASH_DAYS = 30
 DAILY_SECONDS = 24 * 3600
-NAME_RE = re.compile(r"^db-(\d{8}-\d{6})-(auto|manual|before-restore)\.sqlite$")
+NAME_RE = re.compile(r"^db-(\d{8}-\d{6})-(auto|manual|before-restore|before-delete)\.sqlite$")
 
 _last_check = 0.0
 

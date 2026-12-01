@@ -59,7 +59,9 @@ is added again with the same name.
 - **Search** by tag, motor type, serial number, name plate, notes or manufacturer
 - **Filter** by area, manufacturer, kW range, and whether the motor has photos
 - **Motor page** with all its specs and a photo gallery. On a phone, tap to take a photo with the camera
-- **Add / edit / delete** motors
+- **Add / edit / delete** motors; editors can also tick several rows (or select all,
+  also on a filtered list; shift-click selects a range) and delete them together.
+  A snapshot is saved before every bulk delete so it can be undone from Backups
 - **Export to Excel**: the current search results, one sheet per area
 - **Import Excel** (📥 on a section page): upload a file with the section's headers
   in the first row (one sheet per area if the section uses Area). Each section has

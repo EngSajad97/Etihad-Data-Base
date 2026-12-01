@@ -63,10 +63,16 @@
   <a class="btn btn-small" href="{{ url_for('export', plant_slug=plant.slug, section_slug=section.slug, **args) }}">⬇ Export to Excel</a>
 </div>
 
+{% if can_edit and items %}
+<form id="bulk-form" method="post" action="{{ url_for('section_bulk_delete', plant_slug=plant.slug, section_slug=section.slug) }}"
+      data-word="{{ word|lower }}">
+  <input type="hidden" name="back" value="{{ request.full_path }}">
+{% endif %}
 <div class="table-wrap">
 <table class="motors">
   <thead>
     <tr>
+      {% if can_edit and items %}<th class="pick"><input type="checkbox" class="pick-all" aria-label="Select all {{ items|length }} shown"></th>{% endif %}
       <th></th>
       {% for f in list_fields %}<th class="{{ 'num' if f.kind == 'number' }}">{{ f.label }}</th>{% endfor %}
     </tr>
@@ -74,6 +80,7 @@
   <tbody>
   {% for m in items %}
     <tr onclick="location.href='{{ url_for('motor_detail', motor_id=m.id) }}'">
+      {% if can_edit %}<td class="pick" onclick="event.stopPropagation()"><input type="checkbox" name="ids" value="{{ m.id }}" data-tag="{{ m.tag }}" aria-label="Select {{ m.tag }}"></td>{% endif %}
       <td class="thumb-cell">
         {% if m.thumb %}<img class="thumb" src="{{ url_for('uploaded_file', filename=m.thumb) }}" alt="" loading="lazy">
         {% else %}<span class="thumb thumb-empty">📷</span>{% endif %}
@@ -90,13 +97,58 @@
       {% endfor %}
     </tr>
   {% else %}
-    <tr><td colspan="{{ list_fields|length + 1 }}" class="empty">
+    <tr><td colspan="{{ list_fields|length + 2 }}" class="empty">
       {% if stats['items'] == 0 %}This section is empty.{% if can_edit %} <a href="{{ url_for('excel_import', plant_slug=plant.slug, section_slug=section.slug) }}">Import an Excel file</a> or <a href="{{ url_for('motor_new', section=section.id) }}">add a {{ word|lower }}</a>.{% endif %}
       {% else %}Nothing matches your search.{% endif %}</td></tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
+{% if can_edit and items %}
+  <div class="bulk-bar" hidden>
+    <span class="bulk-count"></span>
+    <button type="button" class="btn btn-small bulk-clear">Clear selection</button>
+    <button type="submit" class="btn btn-small btn-danger">🗑 Delete selected</button>
+  </div>
+</form>
+<script>
+(function () {
+  const form = document.getElementById("bulk-form");
+  const boxes = [...form.querySelectorAll('input[name="ids"]')];
+  const all = form.querySelector(".pick-all");
+  const bar = form.querySelector(".bulk-bar");
+  const word = form.dataset.word;
+  const update = () => {
+    const n = boxes.filter(b => b.checked).length;
+    bar.hidden = n === 0;
+    form.querySelector(".bulk-count").textContent = n + " " + word + (n === 1 ? "" : "s") + " selected";
+    all.checked = n === boxes.length;
+    all.indeterminate = n > 0 && n < boxes.length;
+    for (const b of boxes) b.closest("tr").classList.toggle("is-picked", b.checked);
+  };
+  all.addEventListener("change", () => { boxes.forEach(b => b.checked = all.checked); update(); });
+  boxes.forEach(b => b.addEventListener("change", update));
+  // shift-click selects a range
+  let last = null;
+  boxes.forEach((b, i) => b.addEventListener("click", (e) => {
+    if (e.shiftKey && last !== null) {
+      const [from, to] = [Math.min(last, i), Math.max(last, i)];
+      for (let k = from; k <= to; k++) boxes[k].checked = b.checked;
+      update();
+    }
+    last = i;
+  }));
+  form.querySelector(".bulk-clear").addEventListener("click", () => { boxes.forEach(b => b.checked = false); update(); });
+  form.addEventListener("submit", (e) => {
+    const picked = boxes.filter(b => b.checked);
+    const tags = picked.slice(0, 8).map(b => b.dataset.tag).join(", ") + (picked.length > 8 ? ", …" : "");
+    if (!confirm("Delete " + picked.length + " " + word + (picked.length === 1 ? "" : "s") + " (" + tags + ") and their photos?\n\n"
+                 + "A snapshot is saved first, so this can be undone from Backups.")) e.preventDefault();
+  });
+  update();
+})();
+</script>
+{% endif %}
 
 {% if documents or can_edit %}
 {% set selected_id = args.get('doc', '')|int(0) %}

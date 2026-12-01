@@ -32,7 +32,7 @@
     {% for s in snaps %}
       <tr>
         <td class="nowrap">{{ s.taken.strftime('%Y-%m-%d %H:%M') }}</td>
-        <td>{% if s.kind == 'auto' %}<span class="chip">Daily</span>{% elif s.kind == 'manual' %}<span class="chip chip-ok">By hand</span>{% else %}<span class="chip chip-warn">Before restore</span>{% endif %}</td>
+        <td>{% if s.kind == 'auto' %}<span class="chip">Daily</span>{% elif s.kind == 'manual' %}<span class="chip chip-ok">By hand</span>{% elif s.kind == 'before-delete' %}<span class="chip chip-warn">Before bulk delete</span>{% else %}<span class="chip chip-warn">Before restore</span>{% endif %}</td>
         <td class="num">{{ size(s.size) }}</td>
         <td class="row-actions">
           <a class="btn btn-small" href="{{ url_for('backups_download', name=s.name) }}">⬇ Download</a>

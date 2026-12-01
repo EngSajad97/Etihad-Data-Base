@@ -458,6 +458,35 @@ def section_delete(plant_slug, section_slug):
     return redirect(url_for("plant_page", plant_slug=plant_slug))
 
 
+@app.route("/plant/<plant_slug>/<section_slug>/bulk-delete", methods=["POST"])
+@editor_required
+def section_bulk_delete(plant_slug, section_slug):
+    _plant, section = get_section(plant_slug, section_slug)
+    back = request.form.get("back", "")
+    if not back.startswith("/") or back.startswith("//"):
+        back = section_url(section)
+    ids = sorted({int(i) for i in request.form.getlist("ids") if i.isdigit()})
+    db = get_db()
+    rows = db.execute(f"SELECT id, tag, area FROM motors WHERE section_id = ? AND id IN "
+                      f"({','.join('?' * len(ids))})", [section["id"], *ids]).fetchall() if ids else []
+    if not rows:
+        flash("Nothing selected", "error")
+        return redirect(back)
+    snap = backups.snapshot(DB_PATH, "before-delete")
+    count = delete_items(f"section_id = ? AND id IN ({','.join('?' * len(rows))})",
+                         [section["id"], *[r["id"] for r in rows]])
+    word = item_word(section)
+    tags = [r["tag"] + (f" ({r['area']})" if r["area"] else "") for r in rows]
+    log_action("motor", f"Deleted {plural(count, word)}: " + ", ".join(tags[:10])
+               + (f" and {len(tags) - 10} more" if len(tags) > 10 else ""),
+               section_id=section["id"], details=[[word, t, None] for t in tags])
+    db.commit()
+    when = f"{snap[3:7]}-{snap[7:9]}-{snap[9:11]} {snap[12:14]}:{snap[14:16]} UTC"
+    flash(f"Deleted {plural(count, word)}. A snapshot was saved first ({when}), "
+          "so an admin can undo this from Backups.", "ok")
+    return redirect(back)
+
+
 @app.route("/plant/<plant_slug>/<section_slug>")
 def section_page(plant_slug, section_slug):
     plant, section = get_section(plant_slug, section_slug)
