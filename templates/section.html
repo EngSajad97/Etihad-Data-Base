@@ -219,7 +219,6 @@
   <form method="post" action="{{ url_for('section_rename', plant_slug=plant.slug, section_slug=section.slug) }}">
     <div class="form-grid">
       <label><span>Section name</span><input name="name" value="{{ section.name }}" required maxlength="80"></label>
-      <label><span>One item is called</span><input name="item_name" value="{{ word }}" maxlength="40" placeholder="e.g. Motor, Valve"></label>
       <label><span>Plant</span>
         <select name="plant_id">
           {% for p in plants %}<option value="{{ p.id }}" {{ 'selected' if p.id == plant.id }}>{{ p.name }}</option>{% endfor %}

@@ -30,7 +30,6 @@
   <form method="post" action="{{ url_for('section_new', plant_slug=plant.slug) }}" class="section-form">
     <div class="form-grid">
       <label><span>Section name *</span><input name="name" required maxlength="80" placeholder="e.g. Motor Data, Valves, Pumps"></label>
-      <label><span>One item is called</span><input name="item_name" maxlength="40" placeholder="e.g. Motor, Valve, Pump" value="Item"></label>
       <label class="full"><span>Description (optional)</span><input name="description" maxlength="200"></label>
     </div>
     <h3>Headers</h3>

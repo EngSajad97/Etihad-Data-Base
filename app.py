@@ -95,8 +95,9 @@ def plural(n, word):
     return f"{n} {word}s"
 
 
-def item_word(section):
-    return (section["item_name"] if "item_name" in section.keys() else None) or "Item"
+def item_word(_section=None):
+    """What one row is called on the pages: always "Item" ("+ Add item", "6 Items")."""
+    return "Item"
 
 
 def section_fields(section_id):
