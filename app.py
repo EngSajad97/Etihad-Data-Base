@@ -18,6 +18,7 @@ from openpyxl import Workbook
 from werkzeug.utils import secure_filename
 
 import accounts
+import backups
 import fields as F
 import seeds
 from accounts import editor_required, is_admin, log_action
@@ -44,6 +45,16 @@ app.config["SESSION_COOKIE_SECURE"] = os.environ.get("RENDER") is not None
 app.teardown_appcontext(close_db)
 
 accounts.init_app(app)
+
+
+@app.before_request
+def _daily_backup():
+    """The automatic daily snapshot, taken by the first request after it's due."""
+    try:
+        if backups.daily_if_due(DB_PATH):
+            backups.empty_old_trash(UPLOAD_DIR)
+    except Exception:  # a backup problem must never take the site down
+        app.logger.exception("Automatic backup failed")
 
 
 def setup():
@@ -628,10 +639,7 @@ def uploaded_file(filename):
 def _delete_documents(where_sql, args):
     db = get_db()
     for (filename,) in db.execute(f"SELECT filename FROM documents WHERE {where_sql}", args).fetchall():
-        try:
-            os.remove(os.path.join(DOCS_DIR, filename))
-        except FileNotFoundError:
-            pass
+        backups.trash_file(UPLOAD_DIR, "docs/" + filename)
     db.execute(f"DELETE FROM documents WHERE {where_sql}", args)
 
 
@@ -732,10 +740,7 @@ def document_edit(doc_id):
         db.execute("UPDATE documents SET filename = ?, original_name = ?, kind = ?, size = ?, "
                    "uploaded_by = ?, uploaded_at = CURRENT_TIMESTAMP WHERE id = ?",
                    (stored, secure_filename(f.filename), kind, size, _uploader_name(), doc_id))
-        try:
-            os.remove(os.path.join(DOCS_DIR, doc["filename"]))
-        except FileNotFoundError:
-            pass
+        backups.trash_file(UPLOAD_DIR, "docs/" + doc["filename"])
         log_action("document", f"Replaced the file of {title} in {section['name']}",
                    section_id=section["id"])
     if title != doc["title"]:
@@ -761,6 +766,88 @@ def document_delete(doc_id):
     get_db().commit()
     flash(f"“{doc['title']}” deleted", "ok")
     return redirect(section_url(section) + "#documents")
+
+
+# ---- backups (admins) ------------------------------------------------------
+
+@app.route("/admin/backups")
+@accounts.admin_required
+def backups_page():
+    snaps = backups.list_snapshots(DB_PATH)
+    info = {
+        "db": os.path.getsize(DB_PATH) if os.path.exists(DB_PATH) else 0,
+        "uploads": backups.folder_size(UPLOAD_DIR) - backups.folder_size(backups.trash_dir(UPLOAD_DIR))
+                   - backups.folder_size(PENDING_DIR),
+        "trash": backups.folder_size(backups.trash_dir(UPLOAD_DIR)),
+        "snapshots": sum(s["size"] for s in snaps),
+    }
+    disk = shutil.disk_usage(os.path.dirname(os.path.abspath(DB_PATH)))
+    return render_template("backups.html", snaps=snaps, info=info, disk=disk,
+                           keep_auto=backups.AUTO_KEEP, trash_days=backups.TRASH_DAYS)
+
+
+@app.route("/admin/backups/snapshot", methods=["POST"])
+@accounts.admin_required
+def backups_snapshot():
+    name = backups.snapshot(DB_PATH, "manual")
+    log_action("backup", f"Took a snapshot ({name})")
+    get_db().commit()
+    flash("Snapshot saved", "ok")
+    return redirect(url_for("backups_page"))
+
+
+@app.route("/admin/backups/full.zip")
+@accounts.admin_required
+def backups_full():
+    from flask import Response, stream_with_context
+    stamp = time.strftime("%Y-%m-%d_%H%M", time.gmtime())
+    log_action("backup", "Downloaded a full backup")
+    get_db().commit()
+    readme = (f"Etihad Equipment Database: full backup, {stamp} UTC\n\n"
+              "database/motors.db   the whole database (plants, sections, items, accounts, history)\n"
+              "uploads/             all photos; uploads/docs/ holds the drawings\n\n"
+              "To restore on a server: stop the site, put motors.db at MOTOR_DB\n"
+              "(on Render /var/data/motors.db) and the uploads folder at MOTOR_UPLOADS\n"
+              "(on Render /var/data/uploads), then start the site again.\n")
+    gen = backups.stream_full_backup(DB_PATH, UPLOAD_DIR, readme)
+    return Response(stream_with_context(gen), mimetype="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="etihad-backup_{stamp}.zip"'})
+
+
+@app.route("/admin/backups/<name>")
+@accounts.admin_required
+def backups_download(name):
+    path = backups.snapshot_path(DB_PATH, name)
+    if path is None:
+        abort(404)
+    return send_file(path, as_attachment=True, download_name=name.replace(".sqlite", ".db"))
+
+
+@app.route("/admin/backups/<name>/restore", methods=["GET", "POST"])
+@accounts.admin_required
+def backups_restore(name):
+    path = backups.snapshot_path(DB_PATH, name)
+    if path is None:
+        abort(404)
+    snap = next(s for s in backups.list_snapshots(DB_PATH) if s["name"] == name)
+    if request.method == "POST":
+        if request.form.get("confirm", "").strip().upper() != "RESTORE":
+            flash("Type RESTORE to confirm", "error")
+            return redirect(request.path)
+        before, recovered = backups.restore(DB_PATH, name, UPLOAD_DIR)
+        old = g.pop("db", None)  # start a fresh connection on the restored database
+        if old is not None:
+            old.close()
+        log_action("backup", f"Restored the snapshot of {snap['taken']:%Y-%m-%d %H:%M} UTC; "
+                   f"the state before was saved as {before}"
+                   + (f"; {recovered} file(s) recovered from the recycle bin" if recovered else ""))
+        get_db().commit()
+        flash(f"Restored the snapshot of {snap['taken']:%Y-%m-%d %H:%M} UTC. If this was a mistake, "
+              "restore the “before restore” snapshot at the top of the list.", "ok")
+        return redirect(url_for("backups_page"))
+    current = backups.snapshot_summary(DB_PATH)
+    return render_template("backup_restore.html", snap=snap, summary=backups.snapshot_summary(path),
+                           current=current)
 
 
 # ---- Excel export / template ---------------------------------------------

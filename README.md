@@ -127,6 +127,21 @@ personal account:
 - Running locally with no accounts and no `ADMIN_PASSWORD`, editing is open until the
   first account is created.
 
+## Backups (💾 Backups, admins)
+
+- **Daily snapshots:** a consistent copy of the database is taken automatically
+  once a day (by the first visit after it's due); the newest 14 are kept in
+  `backups/` next to the database (on Render `/var/data/backups/`). Admins can
+  also take one by hand, e.g. before a big Excel import.
+- **Restore:** puts all data back as it was in a snapshot (type RESTORE to
+  confirm). The current state is saved first as a "Before restore" snapshot, so a
+  restore can be undone.
+- **Recycle bin:** deleted photos and drawings are moved to `uploads/_trash/` and
+  kept for 30 days, so restoring an older snapshot brings its files back too.
+- **Full backup (.zip):** the whole database plus every photo and drawing, streamed
+  to the browser. Download one regularly and keep it off the server: snapshots
+  live on the same disk as the site. The zip's README explains how to restore it.
+
 ## Hosting on Render
 
 `render.yaml` sets up everything: a web service plus a 1 GB persistent disk at
@@ -176,6 +191,7 @@ records, so re-importing drops photos of the replaced Excel motors.
 | `db.py` | SQLite schema, connection and upgrades |
 | `fields.py` | Per-section headers: built-in and custom |
 | `seeds.py` | One-time data loads at start-up (SwitchGear) |
+| `backups.py` | Daily snapshots, restore, recycle bin, full download |
 | `accounts.py` | Login accounts, roles and change history |
 | `import_excel.py` | Excel → database import and cleaning |
 | `templates/`, `static/` | Pages and styling |

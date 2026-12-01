@@ -272,3 +272,10 @@ h2.sub { font-size: 1rem; margin: 1rem 0 .5rem; }
 .docs-admin details > form + form { margin-top: .5rem; }
 .doc-upload input[type=file] { flex: 1 1 220px; }
 .doc-title { margin-bottom: .1rem; }
+
+/* backups */
+.backup-card { margin-bottom: 1rem; }
+.backup-card h2 { margin-bottom: .5rem; }
+.row-actions { display: flex; gap: .4rem; justify-content: flex-end; flex-wrap: wrap; }
+.compare { max-width: 520px; margin: .8rem 0; }
+.compare tr.is-diff td { font-weight: 700; }

@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Backups · Etihad Equipment Database{% endblock %}
+{% macro size(n) %}{% if n >= 1073741824 %}{{ '%.1f'|format(n / 1073741824) }} GB{% elif n >= 1048576 %}{{ '%.1f'|format(n / 1048576) }} MB{% else %}{{ (n / 1024)|round|int }} KB{% endif %}{% endmacro %}
+{% block content %}
+<h1>💾 Backups</h1>
+
+<section class="card backup-card">
+  <h2>Keep a copy off the server</h2>
+  <p>The site's data lives on one disk. Download a full backup now and then (e.g. every week) and keep it
+     on your computer, a USB drive or a shared drive. That copy survives even if the server is lost.</p>
+  <div class="actions">
+    <a class="btn btn-primary" href="{{ url_for('backups_full') }}">⬇ Download full backup (.zip)</a>
+  </div>
+  <p class="muted small">The .zip holds the whole database (plants, sections, items, accounts, history) and every photo
+     and drawing, about {{ size(info.db + info.uploads) }} right now. Keep it private: it includes the account list.</p>
+</section>
+
+<section class="card backup-card">
+  <div class="docs-head">
+    <h2>Snapshots on the server</h2>
+    <form method="post" action="{{ url_for('backups_snapshot') }}">
+      <button class="btn" type="submit">📸 Take a snapshot now</button>
+    </form>
+  </div>
+  <p class="muted small">A snapshot of the database is taken automatically once a day; the last {{ keep_auto }} are kept.
+     Take one by hand before big changes, such as a large Excel import. Restoring a snapshot puts the data back as it
+     was then. Deleted photos and drawings are kept in a recycle bin for {{ trash_days }} days, so they come back too.</p>
+  <div class="table-wrap">
+  <table class="motors users-table">
+    <thead><tr><th>Taken (UTC)</th><th>Type</th><th class="num">Size</th><th></th></tr></thead>
+    <tbody>
+    {% for s in snaps %}
+      <tr>
+        <td class="nowrap">{{ s.taken.strftime('%Y-%m-%d %H:%M') }}</td>
+        <td>{% if s.kind == 'auto' %}<span class="chip">Daily</span>{% elif s.kind == 'manual' %}<span class="chip chip-ok">By hand</span>{% else %}<span class="chip chip-warn">Before restore</span>{% endif %}</td>
+        <td class="num">{{ size(s.size) }}</td>
+        <td class="row-actions">
+          <a class="btn btn-small" href="{{ url_for('backups_download', name=s.name) }}">⬇ Download</a>
+          <a class="btn btn-small" href="{{ url_for('backups_restore', name=s.name) }}">↺ Restore…</a>
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="4" class="empty">No snapshots yet. The first daily one is taken automatically, or take one now.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="card backup-card">
+  <h2>Disk</h2>
+  <dl class="specs">
+    <dt>Database</dt><dd>{{ size(info.db) }}</dd>
+    <dt>Photos and drawings</dt><dd>{{ size(info.uploads) }}</dd>
+    <dt>Recycle bin</dt><dd>{{ size(info.trash) }}</dd>
+    <dt>Snapshots</dt><dd>{{ size(info.snapshots) }}</dd>
+    <dt>Disk free</dt><dd>{{ size(disk.free) }} of {{ size(disk.total) }}</dd>
+  </dl>
+</section>
+{% endblock %}

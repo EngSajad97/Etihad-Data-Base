@@ -45,11 +45,9 @@ def remove_if_unused(db, filename, upload_dir):
     """Delete a stored file once no image row references it any more."""
     still_used = db.execute("SELECT 1 FROM images WHERE filename = ? LIMIT 1",
                             (filename,)).fetchone()
-    if not still_used:
-        try:
-            os.remove(os.path.join(upload_dir, filename))
-        except FileNotFoundError:
-            pass
+    if not still_used:  # to the recycle bin for 30 days, see backups.py
+        from backups import trash_file
+        trash_file(upload_dir, filename)
 
 
 # ---- matching -------------------------------------------------------------

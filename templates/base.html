@@ -15,7 +15,8 @@
       <a href="{{ url_for('index') }}">🏭 Plants</a>
       {% if can_edit %}
         <a href="{{ url_for('history') }}">🕘 History</a>
-        {% if is_admin %}<a href="{{ url_for('users_admin') }}">👥 Users</a>{% endif %}
+        {% if is_admin %}<a href="{{ url_for('users_admin') }}">👥 Users</a>
+          <a href="{{ url_for('backups_page') }}">💾 Backups</a>{% endif %}
         {% if current_user %}
           <details class="user-menu">
             <summary class="btn">👤 {{ current_user.full_name or current_user.username }}</summary>

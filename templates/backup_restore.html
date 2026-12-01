@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Restore snapshot · Etihad Equipment Database{% endblock %}
+{% block content %}
+<nav class="crumbs"><a href="{{ url_for('backups_page') }}">Backups</a> › <span>Restore</span></nav>
+<h1>↺ Restore the snapshot of {{ snap.taken.strftime('%Y-%m-%d %H:%M') }} UTC</h1>
+
+<section class="card backup-card">
+  <p>All data goes back to how it was at that moment: plants, sections, items, headers, drawings, accounts and
+     history. <strong>Changes made after it are undone.</strong> Before restoring, the current state is saved as a
+     “Before restore” snapshot, so you can go back if this was a mistake.</p>
+  <div class="table-wrap">
+  <table class="motors users-table compare">
+    <thead><tr><th></th><th class="num">Now</th><th class="num">In the snapshot</th></tr></thead>
+    <tbody>
+    {% for key, label in [('plants', 'Plants'), ('sections', 'Sections'), ('items', 'Items'), ('photos', 'Photos'), ('documents', 'Drawings'), ('users', 'Accounts')] %}
+      <tr class="{{ 'is-diff' if current[key] != summary[key] }}"><td>{{ label }}</td><td class="num">{{ current[key] }}</td><td class="num">{{ summary[key] }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <form class="danger-zone" method="post">
+    <p>Type <code>RESTORE</code> to confirm.</p>
+    <div class="inline-form">
+      <input name="confirm" placeholder="RESTORE" autocomplete="off" required aria-label="Type RESTORE">
+      <button class="btn btn-danger" type="submit">Restore this snapshot</button>
+      <a class="btn" href="{{ url_for('backups_page') }}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}
