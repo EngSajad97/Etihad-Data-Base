@@ -48,6 +48,22 @@
 </section>
 
 <section class="card backup-card">
+  <h2>Restore from a full backup (.zip)</h2>
+  <p class="muted small">Use this to move the site to a new server, or to recover from a downloaded backup. It
+     replaces <strong>all</strong> data with the backup (plants, sections, items, accounts, history) and adds its photos
+     and drawings. The current state is saved as a “Before restore” snapshot first. Afterwards, log in with an account
+     from the backup.</p>
+  <form class="danger-zone" method="post" enctype="multipart/form-data" action="{{ url_for('backups_upload_restore') }}"
+        onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Restoring…';">
+    <div class="inline-form">
+      <input type="file" name="file" accept=".zip,application/zip" required aria-label="Full backup .zip">
+      <input name="confirm" placeholder="Type RESTORE" autocomplete="off" required aria-label="Type RESTORE">
+      <button class="btn btn-danger" type="submit">Restore backup</button>
+    </div>
+  </form>
+</section>
+
+<section class="card backup-card">
   <h2>Disk</h2>
   <dl class="specs">
     <dt>Database</dt><dd>{{ size(info.db) }}</dd>

@@ -843,6 +843,39 @@ def backups_full():
         "Content-Disposition": f'attachment; filename="etihad-backup_{stamp}.zip"'})
 
 
+@app.route("/admin/backups/upload-restore", methods=["POST"])
+@accounts.admin_required
+def backups_upload_restore():
+    f = request.files.get("file")
+    if not f or not f.filename:
+        flash("Choose the full backup .zip to restore", "error")
+        return redirect(url_for("backups_page"))
+    if request.form.get("confirm", "").strip().upper() != "RESTORE":
+        flash("Type RESTORE to confirm", "error")
+        return redirect(url_for("backups_page"))
+    try:
+        before, written, summary = backups.restore_full_zip(DB_PATH, UPLOAD_DIR, f.stream)
+    except ValueError as e:
+        flash(str(e), "error")
+        return redirect(url_for("backups_page"))
+    old = g.pop("db", None)
+    if old is not None:
+        old.close()
+    # The accounts now come from the backup: everyone logs in with those.
+    from flask import session
+    session.clear()
+    db = get_db()
+    db.execute("INSERT INTO history (username, action, summary) VALUES ('(system)', 'backup', ?)",
+               (f"Restored the full backup {secure_filename(f.filename)}: {summary['items']} items, "
+                f"{summary['photos']} photos, {summary['documents']} drawings; {written} files written. "
+                f"The state before was saved as {before}",))
+    db.commit()
+    flash(f"Backup restored: {summary['plants']} plants, {summary['sections']} sections, "
+          f"{summary['items']} items, {summary['photos']} photos, {summary['documents']} drawings. "
+          "Accounts now come from the backup: log in with your account from that site.", "ok")
+    return redirect(url_for("login"))
+
+
 @app.route("/admin/backups/<name>")
 @accounts.admin_required
 def backups_download(name):

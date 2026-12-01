@@ -271,3 +271,75 @@ def stream_full_backup(db_path, upload_dir, readme):
             os.remove(tmp)
         except FileNotFoundError:
             pass
+
+
+# ---- restore a full backup (.zip) -----------------------------------------
+
+def restore_full_zip(db_path, upload_dir, zip_file):
+    """Replace everything with a full backup downloaded from this or another
+    copy of the site (e.g. when moving to a new Render service).
+
+    The current state is snapshotted first. Photos and drawings in the zip are
+    added to the uploads folder (existing files are kept). Returns
+    (before-snapshot name, number of files written, summary of the restored data).
+    """
+    try:
+        zf = zipfile.ZipFile(zip_file)
+    except zipfile.BadZipFile:
+        raise ValueError("This is not a .zip file") from None
+    with zf:
+        if "database/motors.db" not in zf.namelist():
+            raise ValueError("This .zip is not a full backup from this site "
+                             "(database/motors.db is missing)")
+        folder = backup_dir(db_path)
+        tmp = os.path.join(folder, f"upload-{os.getpid()}-{time.time_ns()}.sqlite")
+        try:
+            with zf.open("database/motors.db") as src, open(tmp, "wb") as out:
+                while chunk := src.read(1 << 20):
+                    out.write(chunk)
+            try:
+                conn = sqlite3.connect(f"file:{tmp}?mode=ro", uri=True)
+                ok = conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+                has_tables = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+                                          "AND name IN ('plants', 'motors')").fetchone()[0] == 2
+                conn.close()
+            except sqlite3.Error:
+                ok = has_tables = False
+            if not (ok and has_tables):
+                raise ValueError("The database inside this backup is damaged or not from this site")
+            summary = snapshot_summary(tmp)
+            before = snapshot(db_path, "before-restore")
+            with _Lock(folder):
+                source = sqlite3.connect(tmp)
+                live = sqlite3.connect(db_path)
+                try:
+                    source.backup(live)
+                finally:
+                    live.close()
+                    source.close()
+        finally:
+            try:
+                os.remove(tmp)
+            except FileNotFoundError:
+                pass
+
+        written = 0
+        root = os.path.realpath(upload_dir)
+        for info in zf.infolist():
+            if info.is_dir() or not info.filename.startswith("uploads/"):
+                continue
+            rel = os.path.normpath(info.filename[len("uploads/"):])
+            dest = os.path.realpath(os.path.join(root, rel))
+            # never write outside the uploads folder, or into the work folders
+            if not dest.startswith(root + os.sep) or rel.split(os.sep)[0] in ("_trash", "_pending"):
+                continue
+            if os.path.exists(dest) and os.path.getsize(dest) == info.file_size:
+                continue
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with zf.open(info) as src, open(dest + ".part", "wb") as out:
+                while chunk := src.read(1 << 20):
+                    out.write(chunk)
+            os.replace(dest + ".part", dest)
+            written += 1
+    recover_files(db_path, upload_dir)
+    return before, written, summary

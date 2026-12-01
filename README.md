@@ -143,6 +143,10 @@ personal account:
 - **Full backup (.zip):** the whole database plus every photo and drawing, streamed
   to the browser. Download one regularly and keep it off the server: snapshots
   live on the same disk as the site. The zip's README explains how to restore it.
+- **Restore from a full backup (.zip):** upload a full backup on the Backups page
+  to replace all data with it (photos and drawings included). Use it to recover,
+  or to move the site to a new Render service: download a full backup from the old
+  service, then restore it on the new one and log in with your old account.
 
 ## Hosting on Render
 
