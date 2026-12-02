@@ -161,8 +161,58 @@ def cell_value(item, field):
     return F.format_value(F.get_value(item, field["key"]), field["kind"])
 
 
+# Line icons (static/icons.svg). Plants keep their emoji in the database; the pages
+# draw the matching line icon instead.
+PLANT_ICON_NAMES = {"🏭": "factory", "🍬": "candy", "🌻": "flower", "🌾": "wheat", "🛢️": "fuel",
+                    "🚚": "truck", "⚓": "anchor", "⚡": "zap", "💧": "droplet", "🔥": "flame",
+                    "🧪": "flask-conical", "📦": "package", "🏗️": "construction", "⚙": "cog"}
+ICON_VERSION = str(int(os.path.getmtime(os.path.join(app.static_folder, "icons.svg"))))
+
+
+def icon(name, cls=""):
+    from markupsafe import Markup
+    href = url_for("static", filename="icons.svg") + f"?v={ICON_VERSION}#i-{name}"
+    return Markup(f'<svg class="i {cls}" aria-hidden="true" focusable="false"><use href="{href}"/></svg>')
+
+
+def plant_icon(emoji):
+    return PLANT_ICON_NAMES.get(emoji or "", "factory")
+
+
+def asset(filename):
+    """A static file URL that changes when the file does, so browsers never keep an old style.css."""
+    try:
+        v = int(os.path.getmtime(os.path.join(app.static_folder, filename)))
+    except OSError:
+        v = 0
+    return url_for("static", filename=filename) + f"?v={v}"
+
+
+@app.context_processor
+def inject_nav():
+    """Plants and their sections for the side menu (one small query per page)."""
+    def nav_tree():
+        if "nav_tree" not in g:
+            rows = get_db().execute(
+                "SELECT p.id AS pid, p.slug AS pslug, p.name AS pname, p.icon AS picon, "
+                "s.slug AS sslug, s.name AS sname FROM plants p LEFT JOIN sections s ON s.plant_id = p.id "
+                "ORDER BY p.sort, p.id, s.name").fetchall()
+            tree, by_id = [], {}
+            for r in rows:
+                if r["pid"] not in by_id:
+                    by_id[r["pid"]] = {"slug": r["pslug"], "name": r["pname"], "icon": r["picon"],
+                                       "sections": []}
+                    tree.append(by_id[r["pid"]])
+                if r["sslug"]:
+                    by_id[r["pid"]]["sections"].append({"slug": r["sslug"], "name": r["sname"]})
+            g.nav_tree = tree
+        return g.nav_tree
+    return {"nav_tree": nav_tree}
+
+
 app.jinja_env.globals.update(section_url=section_url, plural=plural, item_word=item_word,
-                             cell_value=cell_value, KINDS=F.KINDS, PLANT_ICONS=PLANT_ICONS)
+                             cell_value=cell_value, KINDS=F.KINDS, PLANT_ICONS=PLANT_ICONS,
+                             icon=icon, plant_icon=plant_icon, asset=asset)
 
 SEARCH_COLUMNS = ["tag", "area", "cable_size", "manufacturer", "motor_type",
                   "serial_number", "nameplate", "level", "notes", "extra"]
@@ -271,11 +321,27 @@ def index():
         sid = find_default_section_id()
         if sid:
             return redirect(section_url(section_by_id(sid), **request.args))
-    plants = get_db().execute(
+    db = get_db()
+    plants = db.execute(
         "SELECT p.*, (SELECT COUNT(*) FROM sections s WHERE s.plant_id = p.id) AS sections, "
         "(SELECT COUNT(*) FROM motors m JOIN sections s ON s.id = m.section_id "
-        " WHERE s.plant_id = p.id) AS items FROM plants p ORDER BY p.sort, p.id").fetchall()
-    return render_template("home.html", plants=plants)
+        " WHERE s.plant_id = p.id) AS items, "
+        "(SELECT COUNT(*) FROM images i JOIN motors m ON m.id = i.motor_id JOIN sections s "
+        " ON s.id = m.section_id WHERE s.plant_id = p.id) AS photos FROM plants p "
+        "ORDER BY p.sort, p.id").fetchall()
+    totals = {
+        "items": db.execute("SELECT COUNT(*) FROM motors").fetchone()[0],
+        "sections": db.execute("SELECT COUNT(*) FROM sections").fetchone()[0],
+        "photos": db.execute("SELECT COUNT(*) FROM images").fetchone()[0],
+        "drawings": db.execute("SELECT COUNT(*) FROM documents").fetchone()[0],
+    }
+    recent = []
+    if accounts.can_edit():
+        recent = db.execute(
+            "SELECT h.*, s.name AS section_name, s.slug AS section_slug, p.slug AS plant_slug "
+            "FROM history h LEFT JOIN sections s ON s.id = h.section_id "
+            "LEFT JOIN plants p ON p.id = s.plant_id ORDER BY h.id DESC LIMIT 6").fetchall()
+    return render_template("home.html", plants=plants, totals=totals, recent=recent)
 
 
 @app.route("/plants", methods=["POST"])
@@ -303,7 +369,9 @@ def plant_page(plant_slug):
     sections = get_db().execute(
         "SELECT s.*, (SELECT COUNT(*) FROM motors m WHERE m.section_id = s.id) AS items, "
         "(SELECT COUNT(*) FROM images i JOIN motors m ON m.id = i.motor_id "
-        " WHERE m.section_id = s.id) AS photos FROM sections s WHERE s.plant_id = ? "
+        " WHERE m.section_id = s.id) AS photos, "
+        "(SELECT COUNT(*) FROM documents d WHERE d.section_id = s.id) AS drawings "
+        "FROM sections s WHERE s.plant_id = ? "
         "ORDER BY s.name", (plant["id"],)).fetchall()
     total = sum(s["items"] for s in sections)
     plants = get_db().execute("SELECT id, name FROM plants ORDER BY sort, id").fetchall()

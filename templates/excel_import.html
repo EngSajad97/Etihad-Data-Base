@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Import Excel · {{ section.name }}{% endblock %}
 {% block content %}
-<nav class="crumbs"><a href="{{ url_for('index') }}">Plants</a> › <a href="{{ url_for('plant_page', plant_slug=section.plant_slug) }}">{{ section.plant_name }}</a> › <a href="{{ section_url(section) }}">{{ section.name }}</a></nav>
-<h1>Import Excel <span class="muted">· {{ section.plant_name }} › {{ section.name }}</span></h1>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="{{ url_for('index') }}">Plants</a>{{ icon('chevron-right', 'i-sm') }}<a href="{{ url_for('plant_page', plant_slug=section.plant_slug) }}">{{ section.plant_name }}</a>{{ icon('chevron-right', 'i-sm') }}<a href="{{ section_url(section) }}">{{ section.name }}</a></nav>
+<div class="page-head"><div><p class="page-kicker">{{ icon('file-spreadsheet', 'i-sm') }} {{ section.plant_name }} · {{ section.name }}</p><h1>Import Excel</h1></div></div>
 
 {% if step == "upload" %}
 <div class="card">
@@ -23,12 +23,12 @@
     <label class="dropzone">
       <input type="file" name="file" accept=".xlsx,.xlsm" required
              onchange="document.getElementById('picked').textContent = this.files[0] ? this.files[0].name : ''">
-      <span>📄 <strong>Choose an Excel file</strong><br><small>.xlsx</small></span>
+      {{ icon('file-spreadsheet', 'i-lg') }}<strong>Choose an Excel file</strong><small>.xlsx</small>
     </label>
     <p id="picked" class="muted"></p>
     <div class="actions">
       <button class="btn btn-primary" type="submit">Upload and preview</button>
-      <a class="btn" href="{{ url_for('section_template', plant_slug=section.plant_slug, section_slug=section.slug) }}">⬇ Download template for {{ section.name }}</a>
+      <a class="btn" href="{{ url_for('section_template', plant_slug=section.plant_slug, section_slug=section.slug) }}">{{ icon('download') }} Download template for {{ section.name }}</a>
     </div>
   </form>
 </div>

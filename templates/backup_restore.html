@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Restore snapshot · Etihad Equipment Database{% endblock %}
 {% block content %}
-<nav class="crumbs"><a href="{{ url_for('backups_page') }}">Backups</a> › <span>Restore</span></nav>
-<h1>↺ Restore the snapshot of {{ snap.taken.strftime('%Y-%m-%d %H:%M') }} UTC</h1>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="{{ url_for('backups_page') }}">Backups</a>{{ icon('chevron-right', 'i-sm') }}<span>Restore</span></nav>
+<h1>Restore the snapshot of {{ snap.taken.strftime('%Y-%m-%d %H:%M') }} UTC</h1>
 
 <section class="card backup-card">
   <p>All data goes back to how it was at that moment: plants, sections, items, headers, drawings, accounts and

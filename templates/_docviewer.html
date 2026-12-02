@@ -3,14 +3,14 @@
 {% macro doc_viewer(doc, tall=False) %}
 <div class="doc-viewer {{ 'is-tall' if tall }}" data-src="{{ url_for('document_file', doc_id=doc.id) }}" data-kind="{{ doc.kind }}">
   <div class="dv-bar">
-    <button type="button" class="btn btn-small" data-zoom="out" aria-label="Zoom out">−</button>
+    <button type="button" class="btn btn-small" data-zoom="out" aria-label="Zoom out">{{ icon('zoom-out', 'i-sm') }}</button>
     <span class="dv-level" aria-live="polite">Fit</span>
-    <button type="button" class="btn btn-small" data-zoom="in" aria-label="Zoom in">+</button>
+    <button type="button" class="btn btn-small" data-zoom="in" aria-label="Zoom in">{{ icon('zoom-in', 'i-sm') }}</button>
     <button type="button" class="btn btn-small" data-zoom="fit">Fit width</button>
     <span class="dv-pages muted small"></span>
     <span class="dv-spacer"></span>
-    {% if not tall %}<a class="btn btn-small" href="{{ url_for('document_view', doc_id=doc.id) }}">⛶ Full screen</a>{% endif %}
-    <a class="btn btn-small" href="{{ url_for('document_file', doc_id=doc.id, download=1) }}">⬇ Download</a>
+    {% if not tall %}<a class="btn btn-small" href="{{ url_for('document_view', doc_id=doc.id) }}">{{ icon('maximize-2', 'i-sm') }} Full screen</a>{% endif %}
+    <a class="btn btn-small" href="{{ url_for('document_file', doc_id=doc.id, download=1) }}">{{ icon('download', 'i-sm') }} Download</a>
   </div>
   <div class="dv-stage">
     {% if doc.kind == 'image' %}

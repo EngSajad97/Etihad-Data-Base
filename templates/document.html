@@ -2,8 +2,8 @@
 {% from "_docviewer.html" import doc_viewer, doc_viewer_script %}
 {% block title %}{{ doc.title }} · {{ section.name }}{% endblock %}
 {% block content %}
-<nav class="crumbs"><a href="{{ url_for('index') }}">Plants</a> › <a href="{{ url_for('plant_page', plant_slug=section.plant_slug) }}">{{ section.plant_name }}</a> › <a href="{{ section_url(section, doc=doc.id) }}#documents">{{ section.name }}</a> › <span>{{ doc.title }}</span></nav>
-<h1 class="doc-title">📐 {{ doc.title }}</h1>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="{{ url_for('index') }}">Plants</a>{{ icon('chevron-right', 'i-sm') }}<a href="{{ url_for('plant_page', plant_slug=section.plant_slug) }}">{{ section.plant_name }}</a>{{ icon('chevron-right', 'i-sm') }}<a href="{{ section_url(section, doc=doc.id) }}#documents">{{ section.name }}</a>{{ icon('chevron-right', 'i-sm') }}<span>{{ doc.title }}</span></nav>
+<h1 class="doc-title">{{ doc.title }}</h1>
 <p class="muted small">{{ section.plant_name }} › {{ section.name }}{% if doc.uploaded_by %} · uploaded by {{ doc.uploaded_by }}{% endif %} · {{ doc.uploaded_at[:10] }}</p>
 {{ doc_viewer(doc, tall=True) }}
 {{ doc_viewer_script() }}

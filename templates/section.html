@@ -4,63 +4,75 @@
 {% block title %}{{ section.name }} · {{ plant.name }}{% endblock %}
 {% block content %}
 {% set word = item_word(section) %}
-<nav class="crumbs"><a href="{{ url_for('index') }}">Plants</a> › <a href="{{ url_for('plant_page', plant_slug=plant.slug) }}">{{ plant.name }}</a> › <span>{{ section.name }}</span></nav>
-<div class="detail-head">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="{{ url_for('index') }}">Plants</a>{{ icon('chevron-right', 'i-sm') }}<a href="{{ url_for('plant_page', plant_slug=plant.slug) }}">{{ plant.name }}</a>{{ icon('chevron-right', 'i-sm') }}<span>{{ section.name }}</span></nav>
+<div class="page-head">
   <div>
     <h1>{{ section.name }}</h1>
     {% if section.description %}<p class="muted">{{ section.description }}</p>{% endif %}
   </div>
   {% if can_edit %}
   <div class="actions">
-    <a class="btn" href="{{ url_for('excel_import', plant_slug=plant.slug, section_slug=section.slug) }}">📥 Import Excel</a>
-    <a class="btn" href="{{ url_for('photos_import', section=section.id) }}">📷 Bulk photos</a>
-    <a class="btn btn-primary" href="{{ url_for('motor_new', section=section.id) }}">+ Add {{ word|lower }}</a>
+    <a class="btn" href="{{ url_for('excel_import', plant_slug=plant.slug, section_slug=section.slug) }}">{{ icon('file-spreadsheet') }} Import Excel</a>
+    <a class="btn" href="{{ url_for('photos_import', section=section.id) }}">{{ icon('camera') }} Bulk photos</a>
+    <a class="btn btn-primary" href="{{ url_for('motor_new', section=section.id) }}">{{ icon('plus') }} Add {{ word|lower }}</a>
   </div>
   {% endif %}
 </div>
 
-<section class="stats">
+<section class="stats" aria-label="Totals">
   <div class="stat"><span class="stat-value">{{ stats['items'] }}</span><span class="stat-label">{{ word }}{{ '' if stats['items'] == 1 else 's' }}</span></div>
   {% if 'areas' in stats %}<div class="stat"><span class="stat-value">{{ stats.areas }}</span><span class="stat-label">Areas</span></div>{% endif %}
   {% if 'kw' in stats %}<div class="stat"><span class="stat-value">{{ "{:,.0f}".format(stats.kw) }}</span><span class="stat-label">Total kW</span></div>{% endif %}
   <div class="stat"><span class="stat-value">{{ stats.photos }}</span><span class="stat-label">Photos</span></div>
+  <div class="stat"><span class="stat-value">{{ documents|length }}</span><span class="stat-label">Drawings</span></div>
 </section>
 
-<form class="filters" method="get">
-  <input type="search" name="q" value="{{ args.get('q', '') }}" placeholder="Search {{ word|lower }}s…">
+<form class="filters" method="get" role="search">
+  {% set ns = namespace(n=0) %}{% for k in ['area', 'manufacturer', 'kw_min', 'kw_max', 'photos', 'sort'] %}{% if args.get(k) %}{% set ns.n = ns.n + 1 %}{% endif %}{% endfor %}
+  {% set active_filters = ns.n %}
+  <input type="search" name="q" value="{{ args.get('q', '') }}" placeholder="Search {{ word|lower }}s…" aria-label="Search {{ word|lower }}s">
+  <button type="button" class="btn filter-toggle" aria-expanded="false" aria-controls="filter-extra">{{ icon('list-filter') }} Filters{% if active_filters %} <span class="filter-badge">{{ active_filters }}</span>{% endif %}</button>
   {% if has('area') %}
-  <select name="area" aria-label="Area">
+  <select class="f-extra" name="area" aria-label="Area">
     <option value="">All areas</option>
     {% for a in areas %}<option {% if args.get('area') == a %}selected{% endif %}>{{ a }}</option>{% endfor %}
   </select>
   {% endif %}
   {% if has('manufacturer') %}
-  <select name="manufacturer" aria-label="Manufacturer">
+  <select class="f-extra" name="manufacturer" aria-label="Manufacturer">
     <option value="">All manufacturers</option>
     {% for m in manufacturers %}<option {% if args.get('manufacturer') == m %}selected{% endif %}>{{ m }}</option>{% endfor %}
   </select>
   {% endif %}
   {% if has('kw') %}
-  <input type="number" step="any" name="kw_min" value="{{ args.get('kw_min', '') }}" placeholder="Min kW" aria-label="Min kW">
-  <input type="number" step="any" name="kw_max" value="{{ args.get('kw_max', '') }}" placeholder="Max kW" aria-label="Max kW">
+  <input class="f-extra" type="number" step="any" name="kw_min" value="{{ args.get('kw_min', '') }}" placeholder="Min kW" aria-label="Min kW">
+  <input class="f-extra" type="number" step="any" name="kw_max" value="{{ args.get('kw_max', '') }}" placeholder="Max kW" aria-label="Max kW">
   {% endif %}
-  <select name="photos" aria-label="Photos">
+  <select class="f-extra" name="photos" aria-label="Photos">
     <option value="">Photos: any</option>
     <option value="with" {% if args.get('photos') == 'with' %}selected{% endif %}>With photos</option>
     <option value="without" {% if args.get('photos') == 'without' %}selected{% endif %}>Without photos</option>
   </select>
-  <select name="sort" aria-label="Sort">
+  <select class="f-extra" name="sort" aria-label="Sort">
     <option value="">Sort: {{ 'area' if has('area') else 'added' }}</option>
     <option value="tag" {% if args.get('sort') == 'tag' %}selected{% endif %}>Sort: {{ fields[0].label }}</option>
     {% if has('kw') %}<option value="kw" {% if args.get('sort') == 'kw' %}selected{% endif %}>Sort: kW (high first)</option>{% endif %}
   </select>
-  <button class="btn btn-primary" type="submit">Search</button>
-  <a class="btn" href="{{ section_url(section) }}">Clear</a>
+  <button class="btn btn-primary" type="submit">{{ icon('search') }} Search</button>
+  <a class="btn btn-ghost f-extra" href="{{ section_url(section) }}">{{ icon('x') }} Clear</a>
 </form>
+<script>
+(function () {  // phones: the extra filters fold behind one button, open when one is in use
+  const f = document.querySelector(".filters"), t = f.querySelector(".filter-toggle");
+  const set = (open) => { f.classList.toggle("is-collapsed", !open); t.setAttribute("aria-expanded", String(open)); };
+  set({{ 'true' if active_filters else 'false' }});
+  t.addEventListener("click", () => set(f.classList.contains("is-collapsed")));
+})();
+</script>
 
 <div class="results-bar">
   <span>{{ plural(items|length, 'result') }}</span>
-  <a class="btn btn-small" href="{{ url_for('export', plant_slug=plant.slug, section_slug=section.slug, **args) }}">⬇ Export to Excel</a>
+  <a class="btn btn-small" href="{{ url_for('export', plant_slug=plant.slug, section_slug=section.slug, **args) }}">{{ icon('download') }} Export to Excel</a>
 </div>
 
 {% if can_edit and items %}
@@ -68,7 +80,7 @@
       data-word="{{ word|lower }}">
   <input type="hidden" name="back" value="{{ request.full_path }}">
 {% endif %}
-<div class="table-wrap">
+<div class="table-wrap cards-sm">
 <table class="motors">
   <thead>
     <tr>
@@ -83,16 +95,16 @@
       {% if can_edit %}<td class="pick" onclick="event.stopPropagation()"><input type="checkbox" name="ids" value="{{ m.id }}" data-tag="{{ m.tag }}" aria-label="Select {{ m.tag }}"></td>{% endif %}
       <td class="thumb-cell">
         {% if m.thumb %}<img class="thumb" src="{{ url_for('uploaded_file', filename=m.thumb) }}" alt="" loading="lazy">
-        {% else %}<span class="thumb thumb-empty">📷</span>{% endif %}
+        {% else %}<span class="thumb thumb-empty">{{ icon('image') }}</span>{% endif %}
       </td>
       {% for f in list_fields %}
         {% set v = cell_value(m, f) %}
         {% if f.key == 'tag' %}
-          <td><a href="{{ url_for('motor_detail', motor_id=m.id) }}"><strong>{{ m.tag }}</strong></a></td>
+          <td class="cell-tag"><a href="{{ url_for('motor_detail', motor_id=m.id) }}"><strong>{{ m.tag }}</strong></a></td>
         {% elif f.key == 'area' %}
-          <td>{% if v %}<span class="chip">{{ v }}</span>{% else %}—{% endif %}</td>
+          <td data-label="{{ f.label }}" class="{{ 'is-blank' if not v }}">{% if v %}<span class="chip">{{ v }}</span>{% else %}<span class="dash">—</span>{% endif %}</td>
         {% else %}
-          <td class="{{ 'num' if f.kind == 'number' }}{{ ' type' if f.key == 'motor_type' or f.kind == 'textarea' }}">{{ v if v is not none else '—' }}</td>
+          <td data-label="{{ f.label }}" class="{{ 'is-blank' if v is none }} {{ 'num' if f.kind == 'number' }}{{ ' type' if f.key == 'motor_type' or f.kind == 'textarea' }}{{ ' mono' if f.key in ('serial_number', 'nameplate') }}">{% if v is not none %}{{ v }}{% else %}<span class="dash">—</span>{% endif %}</td>
         {% endif %}
       {% endfor %}
     </tr>
@@ -108,7 +120,7 @@
   <div class="bulk-bar" hidden>
     <span class="bulk-count"></span>
     <button type="button" class="btn btn-small bulk-clear">Clear selection</button>
-    <button type="submit" class="btn btn-small btn-danger">🗑 Delete selected</button>
+    <button type="submit" class="btn btn-small btn-danger">{{ icon('trash-2') }} Delete selected</button>
   </div>
 </form>
 <script>
@@ -155,12 +167,12 @@
 {% set current = (documents|selectattr('id', 'equalto', selected_id)|first) or documents|first %}
 <section class="card docs-card" id="documents">
   <div class="docs-head">
-    <h2>📐 Drawings &amp; documents</h2>
+    <h2>{{ icon('file-text') }} Drawings &amp; documents</h2>
     {% if documents|length > 1 %}
     <nav class="doc-tabs" aria-label="Documents">
       {% for d in documents %}
         <a class="doc-tab {{ 'is-active' if current and d.id == current.id }}" href="{{ section_url(section, doc=d.id) }}#documents">
-          {{ '📄' if d.kind == 'pdf' else '🖼' }} {{ d.title }}</a>
+          {{ icon('file-text' if d.kind == 'pdf' else 'image', 'i-sm') }} {{ d.title }}</a>
       {% endfor %}
     </nav>
     {% endif %}
@@ -178,7 +190,7 @@
   {% if can_edit %}
   <div class="docs-admin">
     <details {{ 'open' if not documents }}>
-      <summary class="btn btn-small">⬆ Upload a drawing</summary>
+      <summary class="btn btn-small">{{ icon('upload', 'i-sm') }} Upload a drawing</summary>
       <form class="inline-form doc-upload" method="post" enctype="multipart/form-data"
             action="{{ url_for('document_upload', plant_slug=plant.slug, section_slug=section.slug) }}"
             onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Uploading…';">
@@ -190,7 +202,7 @@
     </details>
     {% if current %}
     <details>
-      <summary class="btn btn-small">✎ Edit “{{ current.title }}”</summary>
+      <summary class="btn btn-small">{{ icon('pencil', 'i-sm') }} Edit “{{ current.title }}”</summary>
       <form class="inline-form doc-upload" method="post" enctype="multipart/form-data"
             action="{{ url_for('document_edit', doc_id=current.id) }}">
         <input name="title" value="{{ current.title }}" maxlength="120" aria-label="Title" required>
@@ -202,7 +214,7 @@
       </form>
       <form method="post" action="{{ url_for('document_delete', doc_id=current.id) }}"
             onsubmit="return confirm('Delete {{ current.title }}?')">
-        <button class="btn btn-small btn-danger" type="submit">Delete this drawing</button>
+        <button class="btn btn-small btn-danger" type="submit">{{ icon('trash-2', 'i-sm') }} Delete this drawing</button>
       </form>
     </details>
     {% endif %}
@@ -213,7 +225,7 @@
 
 {% if can_edit %}
 <details class="card section-admin" id="settings">
-  <summary>⚙ Section settings</summary>
+  <summary>{{ icon('settings') }} Section settings</summary>
 
   <h3>Name</h3>
   <form method="post" action="{{ url_for('section_rename', plant_slug=plant.slug, section_slug=section.slug) }}">
@@ -225,14 +237,14 @@
         </select></label>
       <label class="full"><span>Description (optional)</span><input name="description" value="{{ section.description or '' }}" maxlength="200"></label>
     </div>
-    <button class="btn" type="submit">Save</button>
+    <button class="btn" type="submit">{{ icon('save') }} Save</button>
   </form>
 
   <h3>Headers</h3>
   <form method="post" action="{{ url_for('section_headers', plant_slug=plant.slug, section_slug=section.slug) }}">
     {{ header_editor(header_rows) }}
     <p class="muted small">Removing a header only hides it. Its values are kept and come back if you add the header again.</p>
-    <button class="btn" type="submit">Save headers</button>
+    <button class="btn" type="submit">{{ icon('save') }} Save headers</button>
   </form>
 
   <h3>Delete</h3>

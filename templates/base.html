@@ -4,41 +4,107 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Etihad Equipment Database{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <meta name="description" content="Equipment data, photos and drawings for every Etihad plant.">
+  <meta name="theme-color" content="#22211c">
+  <link rel="preload" href="{{ url_for('static', filename='fonts/suse-latin-wght-normal.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{ asset('style.css') }}">
 </head>
+{% set cur_plant = request.view_args.get('plant_slug') if request.view_args else None %}
+{% set cur_section = request.view_args.get('section_slug') if request.view_args else None %}
+{% if not cur_plant and section is defined and section and 'plant_slug' in section.keys() %}
+  {% set cur_plant = section.plant_slug %}{% set cur_section = section.slug %}
+{% endif %}
 <body>
-  <header class="topbar">
+  <a class="skip-link" href="#content">Skip to content</a>
+
+  <aside class="sidebar" id="sidebar" aria-label="Plants and sections">
     <a class="brand" href="{{ url_for('index') }}">
-      <span class="logo">⚙</span> Etihad Equipment Database
+      <span class="brand-mark" aria-hidden="true">E</span>
+      <span class="brand-text"><strong>Etihad</strong><span>Equipment Database</span></span>
     </a>
-    <nav>
-      <a href="{{ url_for('index') }}">🏭 Plants</a>
+    <nav class="side-nav">
+      <a class="side-link {{ 'is-current' if request.endpoint == 'index' }}" href="{{ url_for('index') }}">
+        {{ icon('house') }}<span>All plants</span></a>
+      <p class="side-label">Plants</p>
+      <ul class="side-tree">
+        {% for p in nav_tree() %}
+        {% set open = p.slug == cur_plant %}
+        <li class="{{ 'is-open' if open }}">
+          <a class="side-link {{ 'is-current' if open and not cur_section }}" href="{{ url_for('plant_page', plant_slug=p.slug) }}">
+            {{ icon(plant_icon(p.icon)) }}<span>{{ p.name }}</span>
+            {% if p.sections %}<span class="side-count">{{ p.sections|length }}</span>{% endif %}
+          </a>
+          {% if p.sections and open %}
+          <ul>
+            {% for s in p.sections %}
+            <li><a class="side-sub {{ 'is-current' if s.slug == cur_section }}" href="{{ url_for('section_page', plant_slug=p.slug, section_slug=s.slug) }}">{{ s.name }}</a></li>
+            {% endfor %}
+          </ul>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
       {% if can_edit %}
-        <a href="{{ url_for('history') }}">🕘 History</a>
-        {% if is_admin %}<a href="{{ url_for('users_admin') }}">👥 Users</a>
-          <a href="{{ url_for('backups_page') }}">💾 Backups</a>{% endif %}
-        {% if current_user %}
-          <details class="user-menu">
-            <summary class="btn">👤 {{ current_user.full_name or current_user.username }}</summary>
-            <div class="user-menu-panel">
-              <span class="muted small">{{ current_user.username }} · {{ ROLES[current_user.role] }}</span>
-              <a href="{{ url_for('account') }}">Change password</a>
-              <form method="post" action="{{ url_for('logout') }}"><button class="link-btn" type="submit">Log out</button></form>
-            </div>
-          </details>
-        {% endif %}
-      {% else %}
-        <a class="btn" href="{{ url_for('login', next=request.full_path) }}">🔒 Log in to edit</a>
+      <p class="side-label">Manage</p>
+      <a class="side-link {{ 'is-current' if request.endpoint == 'history' }}" href="{{ url_for('history') }}">{{ icon('history') }}<span>History</span></a>
+      {% if is_admin %}
+      <a class="side-link {{ 'is-current' if request.endpoint == 'users_admin' }}" href="{{ url_for('users_admin') }}">{{ icon('users') }}<span>Users</span></a>
+      <a class="side-link {{ 'is-current' if request.endpoint and request.endpoint.startswith('backups') }}" href="{{ url_for('backups_page') }}">{{ icon('hard-drive-download') }}<span>Backups</span></a>
+      {% endif %}
       {% endif %}
     </nav>
-  </header>
-  <main class="container">
-    {% with messages = get_flashed_messages(with_categories=true) %}
-      {% for cat, msg in messages %}
-        <div class="flash flash-{{ cat }}">{{ msg }}</div>
-      {% endfor %}
-    {% endwith %}
-    {% block content %}{% endblock %}
-  </main>
+  </aside>
+  <div class="scrim" data-close-menu hidden></div>
+
+  <div class="shell">
+    <header class="topbar">
+      <button class="icon-btn menu-btn" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Open menu">{{ icon('menu') }}</button>
+      <a class="topbar-brand" href="{{ url_for('index') }}"><span class="brand-mark" aria-hidden="true">E</span> Etihad</a>
+      <div class="topbar-end">
+        {% if current_user %}
+          <details class="user-menu">
+            <summary class="btn btn-ghost" aria-label="Account menu">{{ icon('user') }}<span class="user-name">{{ current_user.full_name or current_user.username }}</span>{{ icon('chevron-down', 'i-sm') }}</summary>
+            <div class="user-menu-panel">
+              <p class="user-meta"><strong>{{ current_user.full_name or current_user.username }}</strong><span class="mono">{{ current_user.username }}</span><span>{{ ROLES[current_user.role] }}</span></p>
+              <a href="{{ url_for('account') }}">{{ icon('key-round') }} Change password</a>
+              <form method="post" action="{{ url_for('logout') }}"><button class="link-btn" type="submit">{{ icon('log-out') }} Log out</button></form>
+            </div>
+          </details>
+        {% elif not can_edit %}
+          <a class="btn btn-ghost" href="{{ url_for('login', next=request.full_path) }}">{{ icon('log-in') }}<span>Log in to edit</span></a>
+        {% endif %}
+      </div>
+    </header>
+
+    <main class="container" id="content" tabindex="-1">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for cat, msg in messages %}
+          <div class="flash flash-{{ cat }}" role="{{ 'alert' if cat == 'error' else 'status' }}">{{ icon('circle-check' if cat == 'ok' else 'triangle-alert') }}<span>{{ msg }}</span></div>
+        {% endfor %}
+      {% endwith %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  <script>
+  (function () {
+    const btn = document.querySelector(".menu-btn"), side = document.getElementById("sidebar"),
+          scrim = document.querySelector(".scrim");
+    const set = (open) => {
+      document.body.classList.toggle("menu-open", open);
+      btn.setAttribute("aria-expanded", String(open));
+      btn.setAttribute("aria-label", open ? "Close menu" : "Open menu");
+      scrim.hidden = !open;
+      if (open) side.querySelector(".side-link").focus();
+    };
+    btn.addEventListener("click", () => set(!document.body.classList.contains("menu-open")));
+    scrim.addEventListener("click", () => set(false));
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("menu-open")) { set(false); btn.focus(); } });
+    // close the account menu when clicking elsewhere
+    document.addEventListener("click", (e) => {
+      for (const d of document.querySelectorAll("details.user-menu[open]")) if (!d.contains(e.target)) d.open = false;
+    });
+  })();
+  </script>
 </body>
 </html>

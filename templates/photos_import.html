@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Bulk photo import · Etihad Equipment Database{% endblock %}
 {% block content %}
-<nav class="crumbs"><a href="{{ url_for('index') }}">Plants</a> › <a href="{{ url_for('plant_page', plant_slug=section.plant_slug) }}">{{ section.plant_name }}</a> › <a href="{{ section_url(section) }}">{{ section.name }}</a></nav>
-<h1>Bulk photo import <span class="muted">· {{ section.name }}</span></h1>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="{{ url_for('index') }}">Plants</a>{{ icon('chevron-right', 'i-sm') }}<a href="{{ url_for('plant_page', plant_slug=section.plant_slug) }}">{{ section.plant_name }}</a>{{ icon('chevron-right', 'i-sm') }}<a href="{{ section_url(section) }}">{{ section.name }}</a></nav>
+<div class="page-head"><div><p class="page-kicker">{{ icon('camera', 'i-sm') }} {{ section.plant_name }} · {{ section.name }}</p><h1>Bulk photo import</h1></div></div>
 
 {% if step == "upload" %}
 <div class="card">
@@ -17,12 +17,12 @@
     <label class="dropzone">
       <input type="file" name="files" webkitdirectory directory multiple
              onchange="document.getElementById('picked').textContent = this.files.length + ' files chosen from folder'">
-      <span>📁 <strong>Choose a folder</strong><br><small>all photos inside it</small></span>
+      {{ icon('folder-open', 'i-lg') }}<strong>Choose a folder</strong><small>All photos inside it</small>
     </label>
     <label class="dropzone">
       <input type="file" name="files" multiple accept="image/*,.zip"
              onchange="document.getElementById('picked').textContent = this.files.length + ' file(s) chosen'">
-      <span>🖼 <strong>Choose photos or a .zip</strong><br><small>RAR isn't supported: choose the folder instead</small></span>
+      {{ icon('image', 'i-lg') }}<strong>Choose photos or a .zip</strong><small>RAR isn't supported: choose the folder instead</small>
     </label>
     <p id="picked" class="muted"></p>
     <button class="btn btn-primary" type="submit">Upload and match</button>
@@ -49,7 +49,7 @@
         <td>{{ r.original }}</td>
         <td><select class="target" name="target_{{ r.i }}" data-value="{{ r.value }}"></select></td>
         <td>
-          {% if r.confidence == 'exact' %}<span class="chip chip-ok">✓ exact</span>
+          {% if r.confidence == 'exact' %}<span class="chip chip-ok">{{ icon('check', 'i-sm') }} exact</span>
           {% elif r.confidence == 'likely' %}<span class="chip chip-warn">? check</span>
           {% else %}<span class="chip">no match</span>{% endif %}
         </td>
@@ -57,7 +57,7 @@
     {% endfor %}
     </tbody>
   </table>
-  <div class="actions" style="margin-top:1rem">
+  <div class="actions">
     <button class="btn btn-primary" type="submit">Import photos</button>
     <button class="btn" type="submit" formaction="{{ url_for('photos_cancel', batch=batch) }}"
             formnovalidate onclick="return confirm('Discard this upload?')">Cancel</button>

@@ -15,6 +15,16 @@ The **Extraction Plant → Motor Data** section was imported from
 automatically, when the site starts (see `seeds.py`); after that they're normal
 sections that can be edited, re-imported or deleted.
 
+## Look and feel
+
+A side menu lists every plant with its sections (a slide-in menu on phones). Tables are
+dense, with tags and numbers in a monospace face; on phones each row becomes a card that
+shows only the filled-in fields, and the extra filters fold behind a **Filters** button.
+Light and dark mode follow the device. The palette is warm stone with blueprint blue;
+red, amber and green are kept for danger, attention and done. Fonts (SUSE, JetBrains
+Mono, SIL Open Font License) and line icons (Lucide, ISC) are bundled in `static/`, so
+the site needs no outside servers.
+
 ## Plants and sections
 
 - **Plants** (admins): add, rename, change icon, reorder on the home page, delete.

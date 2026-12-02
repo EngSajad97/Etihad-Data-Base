@@ -1,71 +1,78 @@
 {% extends "base.html" %}
-{% block title %}{{ motor.tag }} · Etihad Equipment Database{% endblock %}
+{% block title %}{{ motor.tag }} · {{ section.name }} · Etihad Equipment Database{% endblock %}
 {% block content %}
-<nav class="crumbs"><a href="{{ url_for('index') }}">Plants</a> › <a href="{{ url_for('plant_page', plant_slug=section.plant_slug) }}">{{ section.plant_name }}</a> › <a href="{{ section_url(section) }}">{{ section.name }}</a> {% if motor.area %}› <a href="{{ section_url(section, area=motor.area) }}">{{ motor.area }}</a>{% endif %}</nav>
 {% set word = item_word(section) %}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="{{ url_for('index') }}">Plants</a>{{ icon('chevron-right', 'i-sm') }}<a href="{{ url_for('plant_page', plant_slug=section.plant_slug) }}">{{ section.plant_name }}</a>{{ icon('chevron-right', 'i-sm') }}<a href="{{ section_url(section) }}">{{ section.name }}</a>{% if motor.area %}{{ icon('chevron-right', 'i-sm') }}<a href="{{ section_url(section, area=motor.area) }}">{{ motor.area }}</a>{% endif %}</nav>
 
-<div class="detail-head">
+<div class="page-head">
   <div>
-    <h1>{{ motor.tag }}</h1>
-    <span class="chip">{{ word }}</span>
-    {% if motor.area and fields|selectattr('key', 'equalto', 'area')|list %}<span class="chip">{{ motor.area }}</span>{% endif %}
-    {% if motor.kw is not none and fields|selectattr('key', 'equalto', 'kw')|list %}<span class="chip chip-accent">{{ '%g' % motor.kw }} kW</span>{% endif %}
+    <h1 class="item-title">{{ motor.tag }}</h1>
+    <div class="item-chips">
+      <span class="chip">{{ icon('layers', 'i-sm') }} {{ section.name }}</span>
+      {% if motor.area and fields|selectattr('key', 'equalto', 'area')|list %}<span class="chip">{{ motor.area }}</span>{% endif %}
+      {% if motor.kw is not none and fields|selectattr('key', 'equalto', 'kw')|list %}<span class="chip chip-accent">{{ icon('zap', 'i-sm') }} {{ '%g' % motor.kw }} kW</span>{% endif %}
+    </div>
   </div>
   {% if can_edit %}
   <div class="actions">
-    <a class="btn" href="{{ url_for('motor_edit', motor_id=motor.id) }}">✎ Edit</a>
+    <a class="btn" href="{{ url_for('motor_edit', motor_id=motor.id) }}">{{ icon('pencil') }} Edit</a>
     <form method="post" action="{{ url_for('motor_delete', motor_id=motor.id) }}"
           onsubmit="return confirm('Delete {{ word|lower }} {{ motor.tag }} and all its photos?')">
-      <button class="btn btn-danger" type="submit">Delete</button>
+      <button class="btn btn-danger" type="submit">{{ icon('trash-2') }} Delete</button>
     </form>
   </div>
   {% endif %}
 </div>
 
 <div class="detail-grid">
-  <section class="card">
-    <h2>Details</h2>
+  <section class="card" aria-labelledby="details-h">
+    <h2 id="details-h">Details</h2>
     <dl class="specs">
       {% for f in fields if f.key not in ('tag', 'area') %}
         {% set v = cell_value(motor, f) %}
         <dt>{{ f.label }}</dt>
-        <dd>{% if v is none %}<span class="muted">—</span>{% else %}{{ v }}{% endif %}</dd>
+        <dd>{% if v is none %}<span class="dash">—</span>{% else %}{{ v }}{% endif %}</dd>
       {% endfor %}
     </dl>
-    <p class="muted small">Last updated {{ motor.updated_at }} UTC</p>
+    <p class="muted small">Last updated <span class="mono">{{ motor.updated_at[:16] }}</span> UTC</p>
     {% if can_edit and changes %}
     <h2 class="sub">Recent changes</h2>
-    <ul class="changes">
+    <ul class="recent-list">
       {% for h in changes %}
-        <li><span class="muted small">{{ h.created_at[:16] }}</span> · <strong>{{ h.username }}</strong>: {{ h.summary }}</li>
+        <li><span class="when">{{ h.created_at[:16] }} · {{ h.username }}</span><span>{{ h.summary }}</span></li>
       {% endfor %}
     </ul>
     {% endif %}
   </section>
 
-  <section class="card">
-    <h2>Photos <span class="muted">({{ images|length }})</span></h2>
+  <section class="card" aria-labelledby="photos-h">
+    <div class="card-head">
+      <h2 id="photos-h">Photos</h2>
+      <span class="muted small">{{ plural(images|length, 'photo') }}</span>
+    </div>
     {% if can_edit %}
     <form class="upload" method="post" enctype="multipart/form-data"
           action="{{ url_for('motor_upload', motor_id=motor.id) }}">
       <label class="dropzone">
         <input type="file" name="images" accept="image/*" multiple onchange="this.form.submit()">
-        <span>📷 Tap to take or choose photos<br><small>name plate, equipment, cabling…</small></span>
+        {{ icon('camera', 'i-lg') }}
+        <strong>Take or choose photos</strong>
+        <small>Name plate, equipment, cabling</small>
       </label>
     </form>
     {% endif %}
     <div class="gallery">
       {% for img in images %}
         <figure>
-          <a href="{{ url_for('uploaded_file', filename=img.filename) }}" target="_blank">
-            <img src="{{ url_for('uploaded_file', filename=img.filename) }}" alt="{{ img.original_name }}" loading="lazy">
+          <a href="{{ url_for('uploaded_file', filename=img.filename) }}" target="_blank" aria-label="Open photo {{ loop.index }} full size">
+            <img src="{{ url_for('uploaded_file', filename=img.filename) }}" alt="Photo {{ loop.index }} of {{ motor.tag }}" loading="lazy">
           </a>
           <figcaption>
-            <span class="small muted">{{ img.uploaded_at[:10] }}</span>
+            <span class="small muted mono">{{ img.uploaded_at[:10] }}</span>
             {% if can_edit %}
             <form method="post" action="{{ url_for('image_delete', image_id=img.id) }}"
                   onsubmit="return confirm('Delete this photo?')">
-              <button class="link-danger" type="submit">Delete</button>
+              <button class="link-danger" type="submit">{{ icon('trash-2', 'i-sm') }} Delete</button>
             </form>
             {% endif %}
           </figcaption>

@@ -1,40 +1,84 @@
 {% extends "base.html" %}
 {% block title %}Etihad Equipment Database{% endblock %}
 {% block content %}
-<section class="hero">
-  <h1>Choose a plant</h1>
-  <p class="muted">Select a plant or section to see its equipment data.</p>
-</section>
-
-<div class="plant-grid">
-  {% for p in plants %}
-  <a class="plant-card {{ 'is-empty' if not p.sections }}" href="{{ url_for('plant_page', plant_slug=p.slug) }}">
-    <span class="plant-icon" aria-hidden="true">{{ p.icon }}</span>
-    <span class="plant-name">{{ p.name }}</span>
-    <span class="plant-meta">
-      {% if p.sections %}
-        {{ plural(p.sections, 'section') }} · {{ plural(p.items, 'item') }}
-      {% else %}
-        No data yet
-      {% endif %}
-    </span>
-  </a>
-  {% else %}
-  <div class="card empty-state"><p>No plants yet.</p></div>
-  {% endfor %}
+<div class="page-head">
+  <div>
+    <p class="page-kicker">{{ icon('gauge', 'i-sm') }} Overview</p>
+    <h1>Equipment across all plants</h1>
+    <p class="muted">Motors, switchgear panels and other equipment, with photos and drawings, for every plant.</p>
+  </div>
 </div>
 
-{% if is_admin %}
-<details class="card admin-panel">
-  <summary>+ Add a plant</summary>
-  <form class="inline-form" method="post" action="{{ url_for('plant_new') }}">
-    <select name="icon" aria-label="Icon" class="icon-select">
-      {% for i in PLANT_ICONS %}<option>{{ i }}</option>{% endfor %}
-    </select>
-    <input name="name" placeholder="Plant name, e.g. Feed Mill" required maxlength="80" aria-label="Plant name">
-    <button class="btn btn-primary" type="submit">Add plant</button>
-  </form>
-  <p class="muted small">To rename, reorder or delete a plant, open it and use <strong>Plant settings</strong>.</p>
-</details>
-{% endif %}
+<section class="stats" aria-label="Totals">
+  <div class="stat"><span class="stat-value">{{ "{:,}".format(totals['items']) }}</span><span class="stat-label">Items</span></div>
+  <div class="stat"><span class="stat-value">{{ totals.sections }}</span><span class="stat-label">Sections</span></div>
+  <div class="stat"><span class="stat-value">{{ plants|length }}</span><span class="stat-label">Plants</span></div>
+  <div class="stat"><span class="stat-value">{{ "{:,}".format(totals.photos) }}</span><span class="stat-label">Photos</span></div>
+  <div class="stat"><span class="stat-value">{{ totals.drawings }}</span><span class="stat-label">Drawings</span></div>
+</section>
+
+<div class="{{ 'home-grid' if recent }}">
+  <div>
+    <div class="plant-grid">
+      {% for p in plants %}
+      {% set tree = (nav_tree()|selectattr('slug', 'equalto', p.slug)|first) %}
+      <article class="plant-card {{ 'is-empty' if not p.sections }}">
+        <div class="plant-top">
+          <span class="plant-icon">{{ icon(plant_icon(p.icon)) }}</span>
+          <a class="card-link plant-name" href="{{ url_for('plant_page', plant_slug=p.slug) }}">{{ p.name }}</a>
+        </div>
+        {% if tree and tree.sections %}
+        <div class="section-links">
+          {% for s in tree.sections[:5] %}<a href="{{ url_for('section_page', plant_slug=p.slug, section_slug=s.slug) }}">{{ s.name }}</a>{% endfor %}
+          {% if tree.sections|length > 5 %}<span class="muted small">+{{ tree.sections|length - 5 }} more</span>{% endif %}
+        </div>
+        {% endif %}
+        <div class="plant-meta">
+          {% if p.sections %}
+            <span><b>{{ p.sections }}</b> section{{ '' if p.sections == 1 else 's' }}</span>
+            <span><b>{{ "{:,}".format(p['items']) }}</b> item{{ '' if p['items'] == 1 else 's' }}</span>
+            <span><b>{{ p.photos }}</b> photo{{ '' if p.photos == 1 else 's' }}</span>
+          {% else %}
+            <span>No sections yet</span>
+          {% endif %}
+        </div>
+      </article>
+      {% else %}
+      <div class="card empty-state">{{ icon('inbox', 'i-lg') }}<p>No plants yet.</p></div>
+      {% endfor %}
+    </div>
+
+    {% if is_admin %}
+    <details class="card admin-panel">
+      <summary>{{ icon('plus') }} Add a plant</summary>
+      <form class="inline-form" method="post" action="{{ url_for('plant_new') }}">
+        <select name="icon" aria-label="Icon" class="icon-select">
+          {% for i in PLANT_ICONS %}<option value="{{ i }}">{{ i }} {{ plant_icon(i)|replace('-', ' ') }}</option>{% endfor %}
+        </select>
+        <input name="name" placeholder="Plant name, e.g. Feed Mill" required maxlength="80" aria-label="Plant name">
+        <button class="btn btn-primary" type="submit">{{ icon('plus') }} Add plant</button>
+      </form>
+      <p class="muted small">To rename, reorder or delete a plant, open it and use Plant settings.</p>
+    </details>
+    {% endif %}
+  </div>
+
+  {% if recent %}
+  <aside class="card" aria-label="Recent changes">
+    <div class="card-head">
+      <h2>Recent changes</h2>
+      <a class="small" href="{{ url_for('history') }}">All history</a>
+    </div>
+    <ul class="recent-list">
+      {% for h in recent %}
+      <li>
+        <span class="when">{{ h.created_at[:16] }} · {{ h.username }}</span>
+        <span>{% if h.motor_id %}<a href="{{ url_for('motor_detail', motor_id=h.motor_id) }}">{{ h.summary|truncate(90) }}</a>{% else %}{{ h.summary|truncate(90) }}{% endif %}</span>
+        {% if h.section_name and h.plant_slug %}<a class="muted small" href="{{ url_for('section_page', plant_slug=h.plant_slug, section_slug=h.section_slug) }}">{{ h.section_name }}</a>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </aside>
+  {% endif %}
+</div>
 {% endblock %}

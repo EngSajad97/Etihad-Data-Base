@@ -2,13 +2,17 @@
 {% block title %}{{ ('Add ' ~ item_word(section)|lower) if is_new else 'Edit ' ~ motor.tag }} · Etihad Equipment Database{% endblock %}
 {% block content %}
 {% set word = item_word(section) %}
-<nav class="crumbs"><a href="{{ url_for('index') }}">Plants</a> › <a href="{{ url_for('plant_page', plant_slug=section.plant_slug) }}">{{ section.plant_name }}</a> › <a href="{{ section_url(section) }}">{{ section.name }}</a>{% if not is_new %} › <a href="{{ url_for('motor_detail', motor_id=motor_id) }}">{{ motor.tag }}</a>{% endif %}</nav>
-<h1>{{ ('Add a ' ~ word|lower) if is_new else 'Edit ' ~ motor.tag }}</h1>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="{{ url_for('index') }}">Plants</a>{{ icon('chevron-right', 'i-sm') }}<a href="{{ url_for('plant_page', plant_slug=section.plant_slug) }}">{{ section.plant_name }}</a>{{ icon('chevron-right', 'i-sm') }}<a href="{{ section_url(section) }}">{{ section.name }}</a>{% if not is_new %}{{ icon('chevron-right', 'i-sm') }}<a href="{{ url_for('motor_detail', motor_id=motor_id) }}">{{ motor.tag }}</a>{% endif %}</nav>
+<div class="page-head"><div>
+  <p class="page-kicker">{{ icon('plus' if is_new else 'pencil', 'i-sm') }} {{ section.name }}</p>
+  <h1 class="{{ '' if is_new else 'item-title' }}">{{ ('Add a ' ~ word|lower) if is_new else 'Edit ' ~ motor.tag }}</h1>
+</div></div>
 
 <form class="card form" method="post" enctype="multipart/form-data">
   <div class="form-grid">
   {% for f in fields %}
     {% set v = get(f.key) %}
+    {% if f.kind == 'number' and v is number %}{% set v = '%g' % v %}{% endif %}
     <label class="{{ 'full' if f.kind == 'textarea' else '' }}">
       <span>{{ f.label }}{% if f.key == 'tag' %} *{% endif %}</span>
       {% if f.kind == 'textarea' %}
@@ -33,7 +37,8 @@
   <datalist id="areas">{% for a in areas %}<option value="{{ a }}">{% endfor %}</datalist>
   <datalist id="manufacturers">{% for m in manufacturers %}<option value="{{ m }}">{% endfor %}</datalist>
   <div class="actions">
-    <button class="btn btn-primary" type="submit">{{ ('Add ' ~ word|lower) if is_new else 'Save changes' }}</button>
+    <button class="btn btn-primary" type="submit">{{ icon('plus' if is_new else 'save') }} {{ ('Add ' ~ word|lower) if is_new else 'Save changes' }}</button>
+    <a class="btn btn-ghost" href="{{ section_url(section) if is_new else url_for('motor_detail', motor_id=motor_id) }}">Cancel</a>
   </div>
   {% if can_edit %}
   <p class="muted small">Need a different field? Change the headers in
